@@ -75,7 +75,7 @@ function bars(w) {
     w.ahead.slice(g * 5, g * 5 + 5).map((d, i) => `<div><b>${snowNum(d.snow)}</b><i style="height:${(d.snow || 0) / top * 50}%"></i><span>${g + i ? wd(d.date) : 'Today'}<br>${dom(d.date)}</span></div>`).join('')}</div></div>`).join('')}</div>`;
 }
 function past(w) {
-  return `<div class="past"><p>Last 24 hours<br><b class="num">${snow(w.last24)}</b></p><div>Last 5 days <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div>Snow depth <b>${snow(w.depth)}</b></div></div>`;
+  return `<div class="past"><p>Last 24 hours<br><b class="num">${snow(w.last24)}</b></p><div>5 days before today <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div>Snow depth <b>${snow(w.depth)}</b></div></div>`;
 }
 
 // The favorite with the most snow ahead, drawn as a range: each peak's height is that day's snowfall.

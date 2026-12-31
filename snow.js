@@ -53,11 +53,12 @@ const Snow = (() => {
     return rows.map(parse);
   }
 
-  // Snow totals only, for ranking every resort at once.
+  // Snow totals only, for ranking every resort at once. Open-Meteo returns slightly different
+  // snowfall when no current conditions are requested, so ask for one to match forecast().
   async function totals(list) {
     const parts = [];
     for (let i = 0; i < list.length; i += 50) parts.push(list.slice(i, i + 50));
-    const rows = (await Promise.all(parts.map(p => get(LIVE, { ...where(p), forecast_days: 15, daily: 'snowfall_sum' })))).flat();
+    const rows = (await Promise.all(parts.map(p => get(LIVE, { ...where(p), forecast_days: 15, current: 'temperature_2m', daily: 'snowfall_sum' })))).flat();
     return Object.fromEntries(rows.map(({ daily: { snowfall_sum: s } }, i) =>
       [list[i].id, { five: sum(s.slice(0, 5)), all: sum(s) }]));
   }

@@ -1,0 +1,74 @@
+// Open-Meteo requests and the sums made from them.
+// Kept in °C, cm, km/h. Times are the resort's local ISO strings, so a day is its first 10 characters.
+const Snow = (() => {
+  const LIVE = 'https://api.open-meteo.com/v1/forecast';
+  const ARCHIVE = 'https://historical-forecast-api.open-meteo.com/v1/forecast';
+  const ok = Number.isFinite;
+
+  // A gap in the data makes the total unknown rather than too low.
+  const sum = list => list.length && list.every(ok) ? list.reduce((a, b) => a + b, 0) : null;
+  const addDays = (day, n) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10);
+  const seasonStart = day => (+day.slice(0, 4) - (day.slice(5) < '10-01' ? 1 : 0)) + '-10-01';
+
+  async function get(url, params) {
+    const res = await fetch(url + '?' + new URLSearchParams(params), { signal: AbortSignal.timeout(20000) });
+    if (res.status === 429) throw Error('Open-Meteo’s free limit is used up for now. Try again in a few minutes.');
+    if (!res.ok) throw Error('Open-Meteo answered with error ' + res.status + '.');
+    const body = await res.json();
+    return Array.isArray(body) ? body : [body];
+  }
+  const where = list => ({
+    latitude: list.map(r => r.lat).join(), longitude: list.map(r => r.lon).join(),
+    elevation: list.map(r => r.elev).join(), timezone: 'auto',
+  });
+
+  function parse({ current, hourly, daily, timezone_abbreviation: tz }) {
+    const today = current.time.slice(0, 10), t0 = daily.time.indexOf(today);
+    if (t0 < 0) throw Error('The forecast has no entry for today.');
+    const days = daily.time.map((date, i) => ({
+      date, snow: daily.snowfall_sum[i], hi: daily.temperature_2m_max[i], lo: daily.temperature_2m_min[i],
+      code: daily.weather_code[i], rise: daily.sunrise[i], set: daily.sunset[i],
+    }));
+    const now = hourly.time.indexOf(current.time.slice(0, 13) + ':00');
+    // Snowfall is stamped at the end of its hour, so these 24 values end now.
+    const last24 = now < 23 ? null : sum(hourly.snowfall.slice(now - 23, now + 1));
+    const depth = ok(hourly.snow_depth[now]) ? hourly.snow_depth[now] * 100 : null;
+    const hours = hourly.time.map((time, i) => ({
+      time, temp: hourly.temperature_2m[i], feels: hourly.apparent_temperature[i], cloud: hourly.cloud_cover[i],
+      humid: hourly.relative_humidity_2m[i], wind: hourly.wind_speed_10m[i], dir: hourly.wind_direction_10m[i],
+      // Hour-long amounts belong to the hour that the next stamp closes.
+      snow: hourly.snowfall[i + 1], chance: hourly.precipitation_probability[i + 1], gust: hourly.wind_gusts_10m[i + 1],
+    })).filter(h => h.time >= today);
+    const ahead = days.slice(t0, t0 + 15);
+    return { today, tz, current, last24, depth, hours, past: days.slice(Math.max(0, t0 - 5), t0), ahead,
+      five: [0, 5, 10].map(i => sum(ahead.slice(i, i + 5).map(d => d.snow))) };
+  }
+
+  async function forecast(list) {
+    const rows = await get(LIVE, { ...where(list), past_days: 5, forecast_days: 16,
+      current: 'temperature_2m,weather_code,wind_speed_10m',
+      hourly: 'snowfall,snow_depth,temperature_2m,apparent_temperature,precipitation_probability,cloud_cover,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m',
+      daily: 'snowfall_sum,temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset' });
+    if (rows.length !== list.length) throw Error('Some resorts are missing from the forecast.');
+    return rows.map(parse);
+  }
+
+  // Snow totals only, for ranking every resort at once.
+  async function totals(list) {
+    const parts = [];
+    for (let i = 0; i < list.length; i += 50) parts.push(list.slice(i, i + 50));
+    const rows = (await Promise.all(parts.map(p => get(LIVE, { ...where(p), forecast_days: 15, daily: 'snowfall_sum' })))).flat();
+    return Object.fromEntries(rows.map(({ daily: { snowfall_sum: s } }, i) =>
+      [list[i].id, { five: sum(s.slice(0, 5)), all: sum(s) }]));
+  }
+
+  async function season(resort, today) {
+    const from = seasonStart(today), to = addDays(today, -1);
+    if (to < from) return [];
+    const [{ daily }] = await get(ARCHIVE, { ...where([resort]), start_date: from, end_date: to, daily: 'snowfall_sum' });
+    return daily.time.map((date, i) => ({ date, snow: daily.snowfall_sum[i] }));
+  }
+
+  return { sum, addDays, seasonStart, parse, forecast, totals, season };
+})();
+if (typeof module !== 'undefined') module.exports = Snow;

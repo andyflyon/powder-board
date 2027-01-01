@@ -8,5 +8,6 @@ Open `index.html` in a browser. There is nothing to install or build, and it nee
 - `resorts.js`: resort list, its snow sensors and OpenSnow links. Add a line to the first list to add a resort; the other two are optional.
 - `snow.js`: Open-Meteo and SNOTEL requests and snowfall totals
 - `app.js`: views, charts, favorites and units
+- `links.js`: X accounts for resorts and road traffic
 
 Weather data comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Its free service is for noncommercial use. Season totals at 48 western U.S. resorts are worked out from nearby USDA SNOTEL snow sensors. Everything else is a model estimate. None are resort measurements. Pass labels can change each season.

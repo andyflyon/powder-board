@@ -73,6 +73,9 @@ const meta = r => `${esc(r.area)}, ${elev(r.elev)}${r.pass ? ', ' + r.pass + ' P
 const nowLine = w => `${temp(w.current.temperature_2m)} ${sky(w.current.weather_code)}, wind ${wind(w.current.wind_speed_10m)} ${U().wind}`;
 const failure = () => error ? `<div class="err" role="alert">${esc(error)} <button class="btn" type="button" data-refresh>Try again</button></div>` : '';
 
+const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="note">Road closures, chain controls and delays, posted on X.</p><div class="roads">${TRAFFIC.map(([x, name, what]) =>
+  `<p><b>${name}</b><br>${what}<br><a href="https://x.com/${x}" target="_blank" rel="noopener">@${x} ↗</a></p>`).join('')}</div></section>`;
+
 function bars(w) {
   const top = Math.max(12, ...w.ahead.map(d => d.snow || 0));
   return `<div class="groups">${['Next 5 days', 'Days 6–10', 'Days 11–15'].map((t, g) => `<div class="g"><p>${t} <b>${snow(w.five[g])}</b></p><div class="cols">${
@@ -119,7 +122,7 @@ function favorites() {
 <button class="btn" type="button" data-refresh>${loading ? 'Loading…' : 'Refresh'}</button><a class="btn go" href="#resorts">Add resort</a></div>${failure()}` +
     (ids.map(id => { const r = byId[id], w = data[id];
       return `<article class="res"><div class="top">${star(id)}<div><h2><a href="#r-${id}">${esc(r.name)}</a></h2><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${w ? `<div class="row">${past(w)}${bars(w)}</div>` : `<p class="note">${loading ? 'Loading forecast…' : 'No forecast yet.'}</p>`}</article>`; }).join('') ||
-      '<p>No favorites yet. Open <a href="#resorts">all resorts</a> and tap a star to add one.</p>');
+      '<p>No favorites yet. Open <a href="#resorts">all resorts</a> and tap a star to add one.</p>') + (ids.some(id => byId[id].traffic) ? roads() : '');
 }
 
 const plain = s => s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’'.]/g, '').toLowerCase();
@@ -146,11 +149,11 @@ function detail(id) {
   $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}
 ${r.openSnow ? `<p class="out"><a class="btn" href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a></p>` : ''}` + (w ? `
 <div class="row">${past(w)}${bars(w)}</div>
-<section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
+${r.x ? `<p class="links"><a class="btn" href="https://x.com/${r.x}" target="_blank" rel="noopener">Resort updates on X: @${r.x} ↗</a></p>` : ''}<section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
 <div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
 <div class="scroll"><svg id="hours" role="img"></svg></div>
 <p class="note" id="hnote"></p></section>
-<section id="hist"><h2>Season so far</h2><div><p class="note">Loading season…</p></div></section>` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`);
+<section id="hist"><h2>Season so far</h2><div><p class="note">Loading season…</p></div></section>${r.traffic ? roads() : ''}` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`);
   if (w) { drawHours(id); drawSeason(id); loadSeason(id); }
 }
 function drawHours(id) {

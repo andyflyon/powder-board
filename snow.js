@@ -45,12 +45,33 @@ const Snow = (() => {
       five: [0, 5, 10].map(i => sum(ahead.slice(i, i + 5).map(d => d.snow))) };
   }
 
+  // Open-Meteo's default model for the U.S. can drop far too low on clear evenings, so temperatures there come from the
+  // National Weather Service blend of many models. It ends after about 11 days. A day it only partly covers is left alone.
+  function useBlend(row, blend) {
+    const { hourly, daily, current } = row, b = blend.hourly, at = new Map(b.time.map((t, i) => [t, i]));
+    daily.time.forEach((date, d) => {
+      const pairs = hourly.time.flatMap((t, i) => t.startsWith(date) ? [[i, at.get(t)]] : []), e = blend.daily.time.indexOf(date);
+      const hi = blend.daily.temperature_2m_max[e], lo = blend.daily.temperature_2m_min[e];
+      if (![hi, lo, ...pairs.flatMap(([, j]) => [b.temperature_2m[j], b.apparent_temperature[j]])].every(ok)) return;
+      daily.temperature_2m_max[d] = hi;
+      daily.temperature_2m_min[d] = lo;
+      for (const [i, j] of pairs) for (const k of ['temperature_2m', 'apparent_temperature']) hourly[k][i] = b[k][j];
+    });
+    if (ok(blend.current?.temperature_2m)) current.temperature_2m = blend.current.temperature_2m;
+  }
+
   async function forecast(list) {
+    // The blend leaves out Alaska, and one place it lacks would fail the whole request.
+    const us = list.filter(r => r.region.startsWith('U.S.') && r.area !== 'Alaska');
+    // Without the blend the page still works on the default temperatures.
+    const blends = us.length ? get(LIVE, { ...where(us), forecast_days: 16, models: 'ncep_nbm_conus', current: 'temperature_2m',
+      hourly: 'temperature_2m,apparent_temperature', daily: 'temperature_2m_max,temperature_2m_min' }).catch(() => []) : [];
     const rows = await get(LIVE, { ...where(list), past_days: 5, forecast_days: 16,
       current: 'temperature_2m,weather_code,wind_speed_10m',
       hourly: 'snowfall,snow_depth,temperature_2m,apparent_temperature,precipitation_probability,cloud_cover,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m',
       daily: 'snowfall_sum,temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset' });
     if (rows.length !== list.length) throw Error('Some resorts are missing from the forecast.');
+    (await blends).forEach((blend, i) => useBlend(rows[list.indexOf(us[i])], blend));
     return rows.map(parse);
   }
 

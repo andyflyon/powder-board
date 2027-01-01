@@ -5,9 +5,9 @@ Compare 15-day snow forecasts across 112 ski resorts in North America, Japan and
 Open `index.html` in a browser. There is nothing to install or build, and it needs internet access for forecasts.
 
 - `index.html`: page and styles
-- `resorts.js`: resort list. Add a line to add a resort.
-- `snow.js`: Open-Meteo requests and snowfall totals
+- `resorts.js`: resort list, its snow sensors and OpenSnow links. Add a line to the first list to add a resort; the other two are optional.
+- `snow.js`: Open-Meteo and SNOTEL requests and snowfall totals
 - `app.js`: views, charts, favorites and units
 - `links.js`: X accounts for resorts and road traffic
 
-Weather data comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Its free service is for noncommercial use. All figures are model estimates, not resort measurements. Pass labels can change each season.
+Weather data comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Its free service is for noncommercial use. Season totals at 48 western U.S. resorts are worked out from nearby USDA SNOTEL snow sensors. Everything else is a model estimate. None are resort measurements. Pass labels can change each season.

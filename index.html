@@ -75,7 +75,7 @@ section{margin-top:40px}section h2{font-size:28px;margin-bottom:8px}
 .facts{display:flex;flex-wrap:wrap;gap:12px 48px;margin:20px 0}.facts b{display:block;font-size:44px}
 .err{background:var(--ice);padding:16px;border-radius:4px;margin-block:12px}
 footer{border-top:1px solid var(--line);padding-block:24px 40px;color:var(--soft);font-size:15px}footer p{max-width:85ch;margin-bottom:8px}
-.links{margin-top:20px}.roads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 28px}.roads p{border-top:2px solid var(--ink);padding-top:10px}.roads a{display:inline-block;padding-block:9px;font-weight:600}
+.links{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.roads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 28px}.roads p{border-top:2px solid var(--ink);padding-top:10px}.roads a{display:inline-block;padding-block:9px;font-weight:600}
 @media(max-width:820px){.roads{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr);gap:18px}.past{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 20px;align-items:end}.past div{display:block}.past div b{display:block}
 .groups{gap:14px}.cols{gap:3px;font-size:13px}#q{order:9;width:100%;margin:0}#unit{margin-left:auto}}
 @media(max-width:620px){.groups{grid-template-columns:minmax(0,1fr)}.cols>div{height:112px}.now{margin-left:0;width:100%}.past .num{font-size:36px}
@@ -96,7 +96,7 @@ footer{border-top:1px solid var(--line);padding-block:24px 40px;color:var(--soft
 <main class="wrap" id="main"></main>
 <footer><div class="wrap">
 <p>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), converted and totalled here. Its free service is for noncommercial use.</p>
-<p>All figures are model estimates for one mid-mountain point per resort, not measurements from the resort. Forecasts beyond about a week are rough. Check the resort and the local avalanche center before you go.</p>
+<p>Season totals at 48 western U.S. resorts come from nearby USDA <a href="https://www.nrcs.usda.gov/programs-initiatives/sswsf-snow-survey-and-water-supply-forecasting-program">SNOTEL</a> snow sensors. All other figures are model estimates for one mid-mountain point per resort. None are measurements from the resort. Forecasts beyond about a week are rough. Check the resort and the local avalanche center before you go.</p>
 </div></footer>
 <script src="resorts.js"></script>
 <script src="snow.js"></script>

@@ -18,6 +18,7 @@ const QUICKMAP = 'https://quickmap.dot.ca.gov/?view=38.7946%2C-119.8150%2C9&laye
 const TRAFFIC = [
   ['CaltransDist3', 'District 3', 'Interstate 80, Highway 50 and Highway 89 around Tahoe'],
   ['CaltransDist10', 'District 10', 'Highway 88 to Kirkwood, Highway 4 to Bear Valley, Highway 108 to Dodge Ridge'],
+  ['CHP_Truckee', 'CHP Truckee', 'Interstate 80 over Donner Summit, Highway 89 and Highway 267'],
   ['CHPPlacerville', 'CHP Placerville', 'Highway 50 between Placerville and the Sierra'],
 ];
 for (const id of ['palisades', 'alpine-meadows', 'heavenly', 'northstar', 'kirkwood', 'sierra-at-tahoe', 'sugar-bowl', 'mt-rose', 'bear-valley',

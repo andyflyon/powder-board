@@ -32,7 +32,7 @@ const Snow = (() => {
     }));
     const now = hourly.time.indexOf(current.time.slice(0, 13) + ':00');
     // Snowfall is stamped at the end of its hour, so these 24 values end now.
-    const last24 = now < 23 ? null : sum(hourly.snowfall.slice(now - 23, now + 1));
+    const last24 = now < 23 ? null : sum((hourly.fell || hourly.snowfall).slice(now - 23, now + 1));
     const depth = ok(hourly.snow_depth[now]) ? hourly.snow_depth[now] * 100 : null;
     const hours = hourly.time.map((time, i) => ({
       time, temp: hourly.temperature_2m[i], feels: hourly.apparent_temperature[i], cloud: hourly.cloud_cover[i],
@@ -60,27 +60,59 @@ const Snow = (() => {
     if (ok(blend.current?.temperature_2m)) current.temperature_2m = blend.current.temperature_2m;
   }
 
+  // The blend leaves out Alaska, and one place it lacks would fail the whole request.
+  const lower48 = list => list.filter(r => r.region.startsWith('U.S.') && r.area !== 'Alaska');
+
+  // Snowfall for the next 10 days in the lower 48 is the plain average of the National Weather Service blend and the
+  // European model. Against hand-measured snow at 15 stations, 5-day totals missed by 2.3" on average, and Open-Meteo's
+  // default missed by 3.2" because it forecast only half of the snow. The blend alone runs too high in the Northwest.
+  const PAIR = ['ncep_nbm_conus', 'ecmwf_ifs'];
+  const pair = (list, more) => get(LIVE, { ...where(list), forecast_days: 10, models: PAIR.join(), daily: 'snowfall_sum', ...more });
+  const mean = (values, name, i) => { const [a, b] = PAIR.map(m => values[name + '_' + m]?.[i]); return ok(a) && ok(b) ? (a + b) / 2 : null; };
+
+  // Days that either model lacks keep the default. The hours already gone are kept in fell, for the last 24 hours.
+  function useSnow({ hourly, daily }, two) {
+    const at = new Map(two.hourly.time.map((t, i) => [t, i]));
+    hourly.fell = [...hourly.snowfall];
+    two.daily.time.forEach((date, i) => {
+      const d = daily.time.indexOf(date), total = mean(two.daily, 'snowfall_sum', i);
+      const hours = hourly.time.flatMap((t, h) => t.startsWith(date) ? [[h, mean(two.hourly, 'snowfall', at.get(t))]] : []);
+      if (d < 0 || total === null || !hours.every(([, v]) => v !== null)) return;
+      daily.snowfall_sum[d] = total;
+      // The day's wording comes from the default model, which can say rain or fog on a day these two expect snow.
+      if (total >= 2.5 && ![71, 73, 75, 77, 85, 86].includes(daily.weather_code[d])) daily.weather_code[d] = total < 5 ? 71 : total < 15 ? 73 : 75;
+      for (const [h, v] of hours) hourly.snowfall[h] = v;
+    });
+  }
+
   async function forecast(list) {
-    // The blend leaves out Alaska, and one place it lacks would fail the whole request.
-    const us = list.filter(r => r.region.startsWith('U.S.') && r.area !== 'Alaska');
+    const us = lower48(list);
     // Without the blend the page still works on the default temperatures.
     const blends = us.length ? get(LIVE, { ...where(us), forecast_days: 16, models: 'ncep_nbm_conus', current: 'temperature_2m',
       hourly: 'temperature_2m,apparent_temperature', daily: 'temperature_2m_max,temperature_2m_min' }).catch(() => []) : [];
+    const pairs = us.length ? pair(us, { hourly: 'snowfall' }).catch(() => []) : [];
     const rows = await get(LIVE, { ...where(list), past_days: 5, forecast_days: 16,
       current: 'temperature_2m,weather_code,wind_speed_10m',
       hourly: 'snowfall,snow_depth,temperature_2m,apparent_temperature,precipitation_probability,cloud_cover,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m',
       daily: 'snowfall_sum,temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset' });
     if (rows.length !== list.length) throw Error('Some resorts are missing from the forecast.');
     (await blends).forEach((blend, i) => useBlend(rows[list.indexOf(us[i])], blend));
+    (await pairs).forEach((two, i) => useSnow(rows[list.indexOf(us[i])], two));
     return rows.map(parse);
   }
 
   // Snow totals only, for ranking every resort at once. Open-Meteo returns slightly different
   // snowfall when no current conditions are requested, so ask for one to match forecast().
   async function totals(list) {
-    const parts = [];
-    for (let i = 0; i < list.length; i += 50) parts.push(list.slice(i, i + 50));
-    const rows = (await Promise.all(parts.map(p => get(LIVE, { ...where(p), forecast_days: 15, current: 'temperature_2m', daily: 'snowfall_sum' })))).flat();
+    const split = all => Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => all.slice(i * 50, i * 50 + 50)), us = lower48(list);
+    const [main, pairs] = await Promise.all([
+      Promise.all(split(list).map(p => get(LIVE, { ...where(p), forecast_days: 15, current: 'temperature_2m', daily: 'snowfall_sum' }))),
+      Promise.all(split(us).map(p => pair(p))).catch(() => [])]);
+    const rows = main.flat();
+    pairs.flat().forEach(({ daily }, i) => {
+      const own = rows[list.indexOf(us[i])].daily;
+      daily.time.forEach((date, j) => { const d = own.time.indexOf(date), v = mean(daily, 'snowfall_sum', j); if (d >= 0 && v !== null) own.snowfall_sum[d] = v; });
+    });
     return Object.fromEntries(rows.map(({ daily: { snowfall_sum: s } }, i) =>
       [list[i].id, { five: sum(s.slice(0, 5)), all: sum(s) }]));
   }

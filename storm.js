@@ -3,8 +3,8 @@ const Storm = (() => {
   // Each stretch of road, and which Caltrans control points belong to it. Seasonal pass closures beyond the resorts are left out.
   const between = (v, a, b) => v >= a && v <= b;
   const ROADS = {
-    80: { d: 3, route: 'I-80', name: 'I-80', part: 'Applegate to Reno', on: () => true },
-    50: { d: 3, route: 'US-50', name: 'CA50', part: 'Placerville to South Lake Tahoe', on: () => true },
+    80: { d: 3, route: 'I-80', name: 'I-80', part: 'Applegate to Reno', west: -121, on: () => true },
+    50: { d: 3, route: 'US-50', name: 'CA50', part: 'Placerville to South Lake Tahoe', west: -120.82, on: () => true },
     88: { d: 10, route: 'SR-88', name: 'CA88', part: 'Jackson to Kirkwood', on: p => between(p.lon, -120.7, -120.065) },
     '88e': { d: 10, route: 'SR-88', name: 'CA88', part: 'Carson Pass, east of Kirkwood', on: p => between(p.lon, -120.065, -119.77) },
     '89n': { d: 3, route: 'SR-89', name: 'CA89', part: 'Truckee to Tahoe City', on: p => between(p.lat, 39.16, 39.33) },
@@ -36,8 +36,33 @@ const Storm = (() => {
       status: cc.statusData.status.trim().toUpperCase(), since: `${cc.statusData.statusTimestamp.statusDate}T${cc.statusData.statusTimestamp.statusTime}`,
       read: `${cc.recordTimestamp.recordDate}T${cc.recordTimestamp.recordTime}` }));
   }
+  // Full highway closures happening now, from the lane closure list. It holds ramps and planned roadwork too, which are skipped.
+  // It is about 1 MB for both districts, so it is read less often than chain controls.
+  async function shut(d) {
+    const { data } = await json(`https://cwwp2.dot.ca.gov/data/d${d}/lcs/lcsStatusD${String(d).padStart(2, '0')}.json?t=${Math.floor(Date.now() / 18e5)}`), now = pacific();
+    const at = (day, time) => Date.parse(`${day}T${time}Z`);
+    if (!data.some(({ lcs: { recordTimestamp: t } }) => now - at(t.recordDate, t.recordTime) < 2 * HOUR)) throw Error('Old lane closure list');
+    return data.filter(({ lcs: { closure: c } }) => { const t = c.closureTimestamp;
+      return c.typeOfClosure === 'Full' && /^(Mainline|Conventional Hwy)$/.test(c.facility) && c.code1097.isCode1097 === 'true' && c.code1098.isCode1098 !== 'true' && c.code1022.isCode1022 !== 'true'
+        && at(t.closureStartDate, t.closureStartTime) <= now && (t.isClosureEndIndefinite === 'true' || at(t.closureEndDate, t.closureEndTime) >= now);
+    }).map(({ lcs: { location: { begin: b, end: e, travelFlowDirection }, closure: c } }) => ({ route: b.beginRoute, ways: travelFlowDirection.toLowerCase().split(/\s*\/\s*/).map(w => w + 'bound'),
+      place: b.beginLocationName, since: `${c.closureTimestamp.closureStartDate}T${c.closureTimestamp.closureStartTime}`,
+      // Points along the closure, so one that runs through a stretch counts even if both ends are outside it.
+      path: Array.from({ length: 21 }, (_, i) => ({ lat: +b.beginLatitude + (e.endLatitude - b.beginLatitude) * i / 20, lon: +b.beginLongitude + (e.endLongitude - b.beginLongitude) * i / 20 })) }));
+  }
+  const closures = async () => {
+    const got = await Promise.allSettled([shut(3), shut(10)]);
+    return { 3: got[0].value, 10: got[1].value };
+  };
+  // Chain controls plus listed closures. Neither list has every closure: a crash can close a road and appear only on Caltrans's road conditions page.
+  function road(key, points, closed) {
+    const x = controls(key, points), ways = new Map(x.level === 4 ? x.ways.map(([w, at]) => [w, [...at]]) : []), since = [];
+    for (const c of (closed || []).filter(c => c.route === x.route && c.path.some(p => x.on(p) && (!x.west || p.lon > x.west))))
+      for (const w of c.ways) if (!ways.has(w)) { ways.set(w, [c.place]); since.push(c.since); }
+    return since.length ? { ...x, level: 4, why: undefined, ways: [...ways], since: [x.level === 4 && x.since, ...since].filter(Boolean).sort()[0] } : x;
+  }
   // The strictest control anywhere on a stretch. Anything missing, old or unfamiliar is "unknown", never "none".
-  function road(key, points) {
+  function controls(key, points) {
     const r = ROADS[key], on = (points || []).filter(p => p.route === r.route && r.on(p) && p.works);
     const read = on.map(p => p.read).sort().at(-1) || null;
     if (!read) return { ...r, level: null, why: 'did not load' };
@@ -66,6 +91,6 @@ const Storm = (() => {
     const order = ['Warning', 'Watch', 'Advisory'];
     return [...out.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   }
-  return { ROADS, ROUTES, chains, road, alerts };
+  return { ROADS, ROUTES, chains, closures, road, alerts };
 })();
 if (typeof module !== 'undefined') module.exports = Storm;

@@ -3,6 +3,7 @@
 const Snow = (() => {
   const LIVE = 'https://api.open-meteo.com/v1/forecast';
   const ARCHIVE = 'https://historical-forecast-api.open-meteo.com/v1/forecast';
+  const ENSEMBLE = 'https://ensemble-api.open-meteo.com/v1/ensemble';
   const SNOTEL = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data';
   const ok = Number.isFinite;
 
@@ -28,7 +29,7 @@ const Snow = (() => {
     if (t0 < 0) throw Error('The forecast has no entry for today.');
     const days = daily.time.map((date, i) => ({
       date, snow: daily.snowfall_sum[i], hi: daily.temperature_2m_max[i], lo: daily.temperature_2m_min[i],
-      code: daily.weather_code[i], rise: daily.sunrise[i], set: daily.sunset[i],
+      code: daily.weather_code[i], rise: daily.sunrise[i], set: daily.sunset[i], far: !!daily.far?.[i],
     }));
     const now = hourly.time.indexOf(current.time.slice(0, 13) + ':00');
     // Resorts measure once each morning, so the day's snow is counted to the latest 6 AM there.
@@ -55,6 +56,7 @@ const Snow = (() => {
       const pairs = hourly.time.flatMap((t, i) => t.startsWith(date) ? [[i, at.get(t)]] : []), e = blend.daily.time.indexOf(date);
       const hi = blend.daily.temperature_2m_max[e], lo = blend.daily.temperature_2m_min[e];
       if (![hi, lo, ...pairs.flatMap(([, j]) => [b.temperature_2m[j], b.apparent_temperature[j]])].every(ok)) return;
+      (daily.blended ??= [])[d] = true;
       daily.temperature_2m_max[d] = hi;
       daily.temperature_2m_min[d] = lo;
       for (const [i, j] of pairs) for (const k of ['temperature_2m', 'apparent_temperature']) hourly[k][i] = b[k][j];
@@ -86,12 +88,39 @@ const Snow = (() => {
     });
   }
 
+  // Days 11 to 15 are the average of two large groups of forecasts, the U.S. GEFS and the European ensemble. One forecast
+  // that far out puts a storm on the wrong day or misses it: against hand-measured snow at 15 stations over three winters,
+  // 5-day totals missed by 4.3" and a single U.S. forecast by 4.9" (5" fell on average). Scaling the groups up fixed the total in some winters and overshot in others, so they
+  // are used as they are and still read somewhat low.
+  const GROUPS = ['ncep_gefs05_ensemble_mean', 'ecmwf_ifs025_ensemble_mean'], FAR = [10, 11, 12, 13, 14];
+  const groups = (list, more) => get(ENSEMBLE, { ...where(list), forecast_days: 16, models: GROUPS.join(), daily: 'snowfall_sum', ...more });
+  // The average of whichever groups reach a day, since the European one can stop a day short in Asia.
+  const reach = (values, name, i) => GROUPS.filter(m => ok(values[name + '_' + m]?.[i]));
+  const average = (values, name, i, from) => from.length ? sum(from.map(m => values[name + '_' + m]?.[i])) / from.length : null;
+
+  function useGroups({ hourly, daily, current }, far) {
+    const t0 = daily.time.indexOf(current.time.slice(0, 10)), at = new Map(far.hourly.time.map((t, i) => [t, i]));
+    for (const d of FAR.map(n => t0 + n)) {
+      const date = daily.time[d], i = far.daily.time.indexOf(date), hours = hourly.time.flatMap((t, h) => t.startsWith(date) ? [[h, at.get(t)]] : []);
+      const copy = (day, hour, least) => {
+        const from = reach(far.daily, day[0], i), values = hours.map(([h, j]) => [h, hour.map(k => average(far.hourly, k, j, from))]);
+        if (from.length < least || !values.every(([, v]) => v.every(ok))) return false;
+        for (const k of day) daily[k][d] = average(far.daily, k, i, from);
+        for (const [h, v] of values) hour.forEach((k, n) => hourly[k][h] = v[n]);
+        return true;
+      };
+      if (copy(['snowfall_sum'], ['snowfall'], 1)) (daily.far ??= [])[d] = true;
+      if (!daily.blended?.[d]) copy(['temperature_2m_max', 'temperature_2m_min'], ['temperature_2m', 'apparent_temperature'], 2); // one group alone would jump
+    }
+  }
+
   async function forecast(list) {
     const us = lower48(list);
     // Without the blend the page still works on the default temperatures.
     const blends = us.length ? get(LIVE, { ...where(us), forecast_days: 16, models: 'ncep_nbm_conus', current: 'temperature_2m',
       hourly: 'temperature_2m,apparent_temperature', daily: 'temperature_2m_max,temperature_2m_min' }).catch(() => []) : [];
     const pairs = us.length ? pair(us, { hourly: 'snowfall' }).catch(() => []) : [];
+    const fars = groups(list, { hourly: 'snowfall,temperature_2m,apparent_temperature', daily: 'snowfall_sum,temperature_2m_max,temperature_2m_min' }).catch(() => []);
     // Asking for current conditions makes Open-Meteo switch to different snowfall for the hours just gone, up to a third
     // lower in a storm. So the past comes from its own request, which also matches the season archive.
     const [rows, before] = await Promise.all([get(LIVE, { ...where(list), past_days: 1, forecast_days: 16,
@@ -102,6 +131,7 @@ const Snow = (() => {
     if (rows.length !== list.length || before.length !== list.length) throw Error('Some resorts are missing from the forecast.');
     (await blends).forEach((blend, i) => useBlend(rows[list.indexOf(us[i])], blend));
     (await pairs).forEach((two, i) => useSnow(rows[list.indexOf(us[i])], two));
+    (await fars).forEach((far, i) => useGroups(rows[i], far));
     return rows.map((row, i) => parse(row, before[i]));
   }
 
@@ -109,13 +139,18 @@ const Snow = (() => {
   // snowfall when no current conditions are requested, so ask for one to match forecast().
   async function totals(list) {
     const split = all => Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => all.slice(i * 50, i * 50 + 50)), us = lower48(list);
-    const [main, pairs] = await Promise.all([
+    const [main, pairs, fars] = await Promise.all([
       Promise.all(split(list).map(p => get(LIVE, { ...where(p), forecast_days: 15, current: 'temperature_2m', daily: 'snowfall_sum' }))),
-      Promise.all(split(us).map(p => pair(p))).catch(() => [])]);
+      Promise.all(split(us).map(p => pair(p))).catch(() => []),
+      Promise.all(split(list).map(p => groups(p))).catch(() => [])]);
     const rows = main.flat();
     pairs.flat().forEach(({ daily }, i) => {
       const own = rows[list.indexOf(us[i])].daily;
       daily.time.forEach((date, j) => { const d = own.time.indexOf(date), v = mean(daily, 'snowfall_sum', j); if (d >= 0 && v !== null) own.snowfall_sum[d] = v; });
+    });
+    fars.flat().forEach(({ daily }, i) => {
+      const own = rows[i].daily;
+      for (const d of FAR) { const j = daily.time.indexOf(own.time[d]), v = average(daily, 'snowfall_sum', j, reach(daily, 'snowfall_sum', j)); if (v !== null) own.snowfall_sum[d] = v; }
     });
     return Object.fromEntries(rows.map(({ daily: { snowfall_sum: s } }, i) =>
       [list[i].id, { five: sum(s.slice(0, 5)), all: sum(s) }]));

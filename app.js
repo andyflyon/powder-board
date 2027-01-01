@@ -34,6 +34,9 @@ const sky = c => c === 0 ? 'Clear' : c === 1 ? 'Mostly clear' : c === 2 ? 'Partl
   : c <= 57 ? 'Drizzle' : c <= 67 ? 'Rain' : c === 71 ? 'Light snow' : c === 73 ? 'Snow' : c === 75 ? 'Heavy snow' : c === 77 ? 'Snow grains'
   : c <= 82 ? 'Rain showers' : c <= 86 ? 'Snow showers' : c >= 95 ? 'Thunderstorm' : '–';
 
+// Days 11 to 15 average many forecasts, so they have no single kind of weather to name.
+const outlook = d => !d.far ? sky(d.code) : d.snow >= 2.5 ? 'Chance of snow' : d.snow >= .25 ? 'Small chance of snow' : 'Little or no snow';
+
 // Loading
 async function load(ids, force) {
   const need = ids.filter(id => force || !data[id] || Date.now() - data[id].at > HALF_HOUR);
@@ -101,7 +104,7 @@ const roads = () => `<section id="traffic"><h2>Traffic info</h2><div class="road
 
 function bars(w) {
   const top = Math.max(12, ...w.ahead.map(d => d.snow || 0));
-  return `<div class="groups">${['Next 5 days', 'Days 6–10', 'Days 11–15'].map((t, g) => `<div class="g"><p>${t} <b>${snow(w.five[g])}</b></p><div class="cols">${
+  return `<div class="groups">${['Next 5 days', 'Days 6–10', 'Days 11–15'].map((t, g) => `<div class="g"><p>${t} <b>${w.ahead[g * 5]?.far && w.five[g] >= .254 ? 'about ' : ''}${snow(w.five[g])}</b></p><div class="cols">${
     w.ahead.slice(g * 5, g * 5 + 5).map((d, i) => `<div><b>${snowNum(d.snow)}</b><i style="height:${(d.snow || 0) / top * 50}%"></i><span>${g + i ? wd(d.date) : 'Today'}<br>${dom(d.date)}</span></div>`).join('')}</div></div>`).join('')}</div>`;
 }
 function past(id) {
@@ -151,7 +154,7 @@ function detail(id) {
   const r = byId[id], w = data[id];
   $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
 <div class="row">${past(id)}${bars(w)}</div>
-<section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
+<section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${outlook(d)}</small></button>`).join('')}</div>
 <div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
 <div class="scroll"><svg id="hours" role="img"></svg></div>
 <p class="note" id="hnote"></p></section>

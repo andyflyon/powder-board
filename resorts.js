@@ -123,4 +123,178 @@ grandvalira|Grandvalira|Andorra|42.560|1.670|2250|Ikon`,
   const [id, name, area, lat, lon, elev, pass] = row.split('|');
   return { id, name, area, region, lat: +lat, lon: +lon, elev: +elev, pass };
 }));
+
+// Nearest good SNOTEL snow sensor within 10 km, weighing distance against height difference.
+// resort id|station|km from the resort point|metres above or below it|station name
+for (const row of `
+palisades|784:CA|0.3|-59|Palisades Tahoe
+heavenly|518:CA|0.8|-147|Heavenly Valley
+northstar|834:CA|6.8|-319|Truckee #2
+kirkwood|1067:CA|6.2|-102|Carson Pass
+sierra-at-tahoe|463:CA|6.2|-68|Echo Peak
+sugar-bowl|428:CA|3.7|-200|Central Sierra Snow Lab
+mt-rose|652:NV|0.6|-15|Mt Rose Ski Area
+alpine-meadows|784:CA|3.9|41|Palisades Tahoe
+donner-ski-ranch|428:CA|3.3|-150|Central Sierra Snow Lab
+tahoe-donner|428:CA|9.6|-50|Central Sierra Snow Lab
+boreal|428:CA|1.8|-150|Central Sierra Snow Lab
+soda-springs|428:CA|1.3|-50|Central Sierra Snow Lab
+homewood|848:CA|6.9|-143|Ward Creek #3
+diamond-peak|615:NV|9.3|96|Marlette Lake
+lee-canyon|1111:NV|1.9|-37|Bristlecone Trail
+hood-meadows|651:OR|4.2|-260|Mt Hood Test Site
+crystal|642:WA|2.7|-154|Morse Lake
+stevens|791:WA|0.8|-299|Stevens Pass
+snoqualmie|672:WA|5.2|72|Olallie Meadows
+baker|909:WA|9|-69|Wells Creek
+alyeska|1103:AK|1|-243|Mt. Alyeska
+vail|842:CO|1.7|-64|Vail Mountain
+beaver-creek|1040:CO|3.2|-104|McCoy Park
+breckenridge|415:CO|7.8|-200|Copper Mountain
+keystone|505:CO|9.3|186|Grizzly Peak
+crested-butte|380:CO|0.5|-94|Butte
+telluride|1344:CO|3.3|191|Alta Lakes
+copper|415:CO|1.2|-150|Copper Mountain
+winter-park|1186:CO|7.9|192|Fool Creek
+steamboat|457:CO|8.9|-188|Dry Lake
+a-basin|505:CO|1.3|-164|Grizzly Peak
+eldora|564:CO|0.1|-43|Lake Eldora
+loveland|602:CO|0.7|-72|Loveland Basin
+wolf-creek|874:CO|1.4|-19|Wolf Creek Summit
+monarch|701:CO|2.6|-161|Porphyry Creek
+alta|766:UT|2.6|-155|Snowbird
+snowbird|766:UT|0.3|-105|Snowbird
+brighton|366:UT|0.8|-221|Brighton
+solitude|366:UT|1.8|-121|Brighton
+park-city|814:UT|1.8|222|Thaynes Canyon
+deer-valley|814:UT|3.8|222|Thaynes Canyon
+powder-mountain|1300:UT|1.2|88|Powder Mountain
+jackson-hole|689:WY|10|-110|Phillips Bench
+grand-targhee|1082:WY|1.4|172|Grand Targhee
+big-sky|590:MT|0.7|-12|Lone Mountain
+bridger-bowl|365:MT|8.6|46|Brackett Creek
+schweitzer|738:ID|1.1|206|Schweitzer Basin
+taos|1168:NM|0.6|59|Taos Powderhorn`.trim().split('\n')) {
+  const [id, station, km, above, name] = row.split('|');
+  RESORTS.find(r => r.id === id).sensor = { station: station + ':SNTL', km: +km, above: +above, name };
+}
+
+// OpenSnow pages: resort id, then |their name for it where it differs. Links only, no OpenSnow data is used.
+for (const row of `
+mammoth|mammothmountain
+palisades|palisadestahoe
+heavenly
+northstar
+kirkwood
+sierra-at-tahoe|sierraattahoe
+sugar-bowl|sugarbowl
+mt-rose|mtrose
+bear-valley|bearvalley
+alpine-meadows|alpinemeadows
+donner-ski-ranch|donnerskiranch
+tahoe-donner|tahoedonner
+boreal
+soda-springs|sodasprings
+homewood
+diamond-peak|diamondpeak
+dodge-ridge|dodgeridge
+june-mountain|junemountain
+china-peak|chinapeak
+badger-pass|badgerpass
+mt-shasta|mtshastaskipark
+bear-mountain|bearmountain
+snow-summit|snowsummit
+snow-valley|snowvalley
+mountain-high|mountainhigh
+lee-canyon|leecanyon
+bachelor|mountbachelor
+hood-meadows|mthoodmeadows
+crystal|crystalmountain
+stevens|stevenspass
+snoqualmie|summitatsnoqualmiecentral
+baker|mtbaker
+alyeska
+vail
+beaver-creek|beavercreek
+breckenridge
+keystone
+crested-butte|crestedbutte
+telluride
+aspen|aspenmountain
+snowmass
+copper
+winter-park|winterpark
+steamboat
+a-basin|arapahoebasin
+eldora
+loveland
+wolf-creek|wolfcreekcolorado
+monarch
+alta
+snowbird
+brighton
+solitude
+park-city|parkcity
+deer-valley|deervalley
+snowbasin
+powder-mountain|powmow
+jackson-hole|jacksonhole
+grand-targhee|grandtarghee
+big-sky|bigsky
+bridger-bowl|bridgerbowl
+whitefish
+sun-valley|sunvalley
+schweitzer
+taos
+stowe
+killington
+sugarbush
+stratton
+okemo
+mount-snow|mountsnow
+jay-peak|jaypeak
+sugarloaf
+sunday-river|sundayriver
+loon|loonmountain
+snowshoe
+whistler|cawhistler
+revelstoke|carevelstoke
+sun-peaks|casunpeaks
+red-mountain|caredmtn
+fernie|cafernie
+kicking-horse|cakicking
+big-white|cabigwhite
+lake-louise|calouise
+sunshine|casunshine
+tremblant|catremblant
+rusutsu|jprusutsu
+furano|jpfurano
+hakuba-happo|jphakubahappoone
+shiga-kogen|jpshigayakebitaiyama
+nozawa|jpnozawaonsen
+myoko|jpmyokosuginohara
+arai|jplottearai
+zermatt|chzermatt
+verbier|chverbier
+andermatt|chandermatt
+st-moritz|chstmoritz
+st-anton|atstanton
+lech|atlech
+ischgl|atischgl
+kitzbuhel|atkitzbuhel
+solden|atsolden
+chamonix|frchamonix
+val-thorens|frvalthorens
+courchevel|frcourchevel
+val-disere|frvaldisere
+val-gardena|itvalgardena
+cortina|itcortina
+cervinia|itbreuil
+grandvalira`.trim().split('\n')) {
+  const [id, slug = id] = row.split('|');
+  RESORTS.find(r => r.id === id).openSnow = `https://opensnow.com/location/${slug}/snow-report`;
+}
+// These two have no page of their own that we could find, so they open the regional report.
+RESORTS.find(r => r.id === 'niseko').openSnow = 'https://opensnow.com/explore/regions/niseko/snow-report';
+RESORTS.find(r => r.id === 'mt-baldy').openSnow = 'https://opensnow.com/explore/regions/socal/snow-report';
 if (typeof module !== 'undefined') module.exports = RESORTS;

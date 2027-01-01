@@ -54,11 +54,15 @@ function loadRanks() {
 async function loadSeason(id) {
   if (seasons[id] || !data[id]) return;
   seasons[id] = 'wait';
-  try {
-    // The archive runs slightly behind, so the last five days match the figures shown above.
-    const live = new Map(data[id].past.map(d => [d.date, d.snow]));
-    seasons[id] = (await Snow.season(byId[id], data[id].today)).map(d => ({ date: d.date, snow: live.get(d.date) ?? d.snow }));
-  } catch { seasons[id] = 'fail'; }
+  const r = byId[id], { today, past } = data[id];
+  const [model, sensor] = await Promise.allSettled([Snow.season(r, today), r.sensor ? Snow.measured(r, today) : new Map()]);
+  // The archive runs slightly behind, so the last five days match the figures shown above.
+  const live = new Map(past.map(d => [d.date, d.snow])), guess = new Map((model.value || []).map(d => [d.date, live.get(d.date) ?? d.snow]));
+  const days = [], real = sensor.value || new Map();
+  for (let d = Snow.seasonStart(today); d < today; d = Snow.addDays(d, 1)) days.push(d);
+  // Mostly missing sensor data would make a patchwork, so then the whole season stays on the model.
+  const use = real.size > 0 && real.size >= days.length * .7;
+  seasons[id] = model.value || use ? days.map(date => ({ date, snow: (use ? real.get(date) : null) ?? guess.get(date) ?? null, measured: use && real.has(date) })) : 'fail';
   if (view() === 'r-' + id) drawSeason(id);
 }
 
@@ -139,7 +143,8 @@ function list() {
 const METRICS = { snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
 function detail(id) {
   const r = byId[id], w = data[id];
-  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
+  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}
+${r.openSnow ? `<p class="out"><a class="btn" href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a></p>` : ''}` + (w ? `
 <div class="row">${past(w)}${bars(w)}</div>
 <section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
 <div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
@@ -185,7 +190,12 @@ function drawSeason(id) {
   const known = s.filter(d => ok(d.snow));
   if (!known.length) { box.innerHTML = '<p>No history for this season yet.</p>'; return; }
   const total = known.reduce((a, d) => a + d.snow, 0), best = known.reduce((a, d) => d.snow > a.snow ? d : a), md = { month: 'short', day: 'numeric' };
-  if (!box.querySelector('svg')) box.innerHTML = '<div class="facts"></div><div class="strip"><svg role="img"></svg></div><p class="note"></p>';
+  if (!box.querySelector('svg')) box.innerHTML = '<p class="src"></p><div class="facts"></div><div class="strip"><svg role="img"></svg></div><p class="note"></p>';
+  const { sensor } = byId[id], real = known.filter(d => d.measured).length, filled = known.length - real;
+  const away = km => saved.metric ? Math.max(1, Math.round(km)) + ' km' : km < 1.6 ? 'under 1 mile' : Math.round(km / 1.609) + ' miles';
+  const rise = Math.abs(sensor?.above), gap = saved.metric ? Math.round(rise / 10) * 10 + ' m' : Math.round(rise * 3.28084 / 50) * 50 + ' ft';
+  box.querySelector('.src').innerHTML = real ? `<b>Nearby sensor.</b> ${esc(sensor.name)}, ${away(sensor.km)} away${rise >= 100 ? ` and ${gap} ${sensor.above < 0 ? 'lower' : 'higher'} than our mid-mountain point` : ''}.${sensor.above <= -250 ? ' It sits well below the ski terrain, so this total probably reads low.' : ''}`
+    : `<b>Model estimate.</b> ${sensor ? 'The nearby snow sensor has no usable data right now.' : 'There is no government snow sensor close to this resort.'}`;
   box.querySelector('.facts').innerHTML = `<p><b class="num">${snow(total)}</b>since October 1</p><p><b class="num">${snow(best.snow)}</b>biggest day${best.snow > 0 ? ', ' + date(best.date, md) : ''}</p><p><b class="num">${known.filter(d => d.snow >= 15.24).length}</b>days over ${saved.metric ? '15 cm' : '6″'}</p>`;
   const svg = box.querySelector('svg'), strip = svg.parentElement;
   // Each day needs 12px for its number, so a long season or a phone scrolls sideways, newest days first.
@@ -215,7 +225,7 @@ function drawSeason(id) {
   svg.onpointerleave = e => { if (e.pointerType === 'mouse') pick(-1); };
   svg.onblur = () => pick(-1);
   svg.onkeydown = e => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n) { e.preventDefault(); pick(Math.min(s.length - 1, Math.max(0, (at < 0 ? s.length : at) + n))); } };
-  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.' + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
+  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + (real ? `Worked out from snow depth and water readings at a USDA SNOTEL sensor, not reported by the resort, and big storm days can read high. Last 24 hours and the 5-day total above are model estimates, so they can differ.${filled ? ` ${filled} day${filled > 1 ? 's' : ''} without a reading use${filled > 1 ? '' : 's'} the model.` : ''}` : 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.') + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
 }
 
 function render() {

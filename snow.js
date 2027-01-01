@@ -3,6 +3,7 @@
 const Snow = (() => {
   const LIVE = 'https://api.open-meteo.com/v1/forecast';
   const ARCHIVE = 'https://historical-forecast-api.open-meteo.com/v1/forecast';
+  const SNOTEL = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data';
   const ok = Number.isFinite;
 
   // A gap in the data makes the total unknown rather than too low.
@@ -70,6 +71,35 @@ const Snow = (() => {
     return daily.time.map((date, i) => ({ date, snow: daily.snowfall_sum[i] }));
   }
 
-  return { sum, addDays, seasonStart, parse, forecast, totals, season };
+  // New snow per day, in cm, worked out from a SNOTEL sensor's readings in inches. SNOTEL does not report snowfall.
+  // On freezing days it is the gain in depth or ten times the gain in water content, whichever is larger,
+  // because fresh snow settles before the day ends. Days without usable readings are left out.
+  function newSnow(readings, from, to) {
+    const { SNWD: depth = {}, WTEQ: water = {}, TAVG: temp = {} } = readings, out = new Map();
+    for (let day = from; day <= to; day = addDays(day, 1)) {
+      const prev = addDays(day, -1), deep = depth[day], wet = water[day];
+      if (![deep, wet, depth[prev], water[prev]].every(v => ok(v) && v >= 0)) continue;
+      const rise = Math.max(0, deep - depth[prev]);
+      // A scale that dips and recovers is not new snow, so compare with the highest of the last three days.
+      const gain = Math.max(0, wet - Math.max(...[1, 2, 3].map(n => water[addDays(day, -n)]).filter(ok)));
+      if (rise >= 10 && wet <= water[prev] || rise > 72 || gain > 8) continue; // a bad reading, not a storm
+      out.set(day, (temp[day] <= 32 && deep > 0 ? Math.max(rise, gain * 10) : rise) * 2.54);
+    }
+    return out;
+  }
+
+  async function measured(resort, today) {
+    const from = seasonStart(today), to = addDays(today, -1);
+    if (to < from) return new Map();
+    const res = await fetch(SNOTEL + '?' + new URLSearchParams({ stationTriplets: resort.sensor.station, elements: 'SNWD,WTEQ,TAVG',
+      duration: 'DAILY', beginDate: addDays(from, -3), endDate: to }), { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw Error('SNOTEL answered with error ' + res.status + '.');
+    const readings = {};
+    for (const { stationElement: e, values } of (await res.json())[0]?.data || [])
+      readings[e.elementCode] ??= Object.fromEntries(values.map(v => [v.date, v.value]));
+    return newSnow(readings, from, to);
+  }
+
+  return { newSnow, measured, sum, addDays, seasonStart, parse, forecast, totals, season };
 })();
 if (typeof module !== 'undefined') module.exports = Snow;

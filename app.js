@@ -193,7 +193,7 @@ function drawSeason(id) {
   if (!box.querySelector('svg')) box.innerHTML = '<p class="src"></p><div class="facts"></div><div class="strip"><svg role="img"></svg></div><p class="note"></p>';
   const { sensor } = byId[id], real = known.filter(d => d.measured).length, filled = known.length - real;
   const away = km => saved.metric ? Math.max(1, Math.round(km)) + ' km' : km < 1.6 ? 'under 1 mile' : Math.round(km / 1.609) + ' miles';
-  const rise = Math.abs(sensor?.above), gap = saved.metric ? Math.round(rise / 10) * 10 + ' m' : Math.round(rise * 3.28084 / 50) * 50 + ' ft';
+  const rise = Math.abs(sensor?.above), gap = saved.metric ? Math.round(rise / 10) * 10 + ' m' : (Math.round(rise * 3.28084 / 50) * 50).toLocaleString() + ' ft';
   box.querySelector('.src').innerHTML = real ? `<b>Nearby sensor.</b> ${esc(sensor.name)}, ${away(sensor.km)} away${rise >= 100 ? ` and ${gap} ${sensor.above < 0 ? 'lower' : 'higher'} than our mid-mountain point` : ''}.${sensor.above <= -250 ? ' It sits well below the ski terrain, so this total probably reads low.' : ''}`
     : `<b>Model estimate.</b> ${sensor ? 'The nearby snow sensor has no usable data right now.' : 'There is no government snow sensor close to this resort.'}`;
   box.querySelector('.facts').innerHTML = `<p><b class="num">${snow(total)}</b>since October 1</p><p><b class="num">${snow(best.snow)}</b>biggest day${best.snow > 0 ? ', ' + date(best.date, md) : ''}</p><p><b class="num">${known.filter(d => d.snow >= 15.24).length}</b>days over ${saved.metric ? '15 cm' : '6″'}</p>`;

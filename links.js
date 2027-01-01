@@ -2,6 +2,9 @@
 for (const [id, handle] of [['heavenly', 'HVconditions'], ['northstar', 'northstarmtn'], ['kirkwood', 'KWconditions']])
   RESORTS.find(r => r.id === id).x = handle;
 
+// Caltrans road condition pages, by highway number.
+const ROADS = [[80, 'I-80'], [50, 'Highway 50'], [88, 'Highway 88']];
+
 // Road accounts, and the resorts those roads lead to.
 const TRAFFIC = [
   ['CaltransDist3', 'Caltrans District 3', 'Interstate 80, Highway 50 and Highway 89 around Tahoe'],

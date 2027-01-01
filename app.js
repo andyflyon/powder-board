@@ -5,9 +5,10 @@ const byId = Object.fromEntries(RESORTS.map(r => [r.id, r]));
 const KEY = 'powder-board', HALF_HOUR = 18e5;
 
 // Saved in this browser only.
-const saved = { favs: ['mammoth', 'palisades', 'alta', 'jackson-hole', 'vail', 'whistler'], metric: false, sort: 'five' };
+const saved = { favs: ['mammoth', 'palisades', 'alta', 'jackson-hole', 'vail', 'whistler'], metric: false, sort: 'five', tab: 'snow' };
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY))); } catch {}
 saved.favs = saved.favs.filter(id => byId[id]);
+if (!['snow', 'weather', 'history', 'cams'].includes(saved.tab)) saved.tab = 'snow';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 
 const data = {}, seasons = {}, depths = {};
@@ -89,7 +90,7 @@ async function loadSeason(id) {
   // Mostly missing sensor data would make a patchwork, so then the whole season stays on the model.
   const use = real.size > 0 && real.size >= days.length * .7;
   seasons[id] = model.value || use ? days.map(date => ({ date, snow: (use ? real.get(date) : null) ?? guess.get(date) ?? null, measured: use && real.has(date) })) : 'fail';
-  if (view() === 'r-' + id) drawSeason(id);
+  drawSeason(id);
 }
 
 // Pieces
@@ -114,21 +115,43 @@ function past(id) {
 }
 const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a href="https://x.com/${r.x}" target="_blank" rel="noopener">@${r.x} on X ↗</a>` : ''}</p>`;
 
+const TABS = { snow: 'Snowfall', weather: 'Weather', history: 'History', cams: 'Cams' };
+const METRICS = { snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
+const weather = id => `<div data-weather="${id}"><div class="days">${data[id].ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${outlook(d)}</small></button>`).join('')}</div>
+<div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
+<div class="scroll"><svg class="hours" role="img"></svg></div><p class="note hnote"></p></div>`;
+const history = id => `<div class="hist" data-hist="${id}"><p class="note">Loading season…</p></div>`;
+// The minute in the address makes the browser fetch a new picture instead of reusing an old one.
+const camUrl = ([district, name]) => `https://cwwp2.dot.ca.gov/data/d${district}/cctv/image/${name}/${name}.jpg?t=${Math.floor(Date.now() / 6e4)}`;
+function cams(r) {
+  const spare = r.openSnow?.includes('/location/') ? r.openSnow.replace('/snow-summary', '/cams') : null, url = r.cams || spare, roadCams = r.roadCams || [];
+  return `<div class="cams">${url ? `<p><a class="btn" href="${url}" target="_blank" rel="noopener">${r.cams ? 'Mountain cams on the resort’s site' : 'Mountain cams on OpenSnow'} ↗</a></p>` : '<p class="note">We have no cam page for this resort yet.</p>'}${
+    roadCams.length ? `<h3>On the road there</h3><div class="shots">${roadCams.map(k => { const c = ROAD_CAMS[k];
+      return `<figure><a href="${camUrl(c)}" target="_blank" rel="noopener"><img data-cam="${k}" src="${camUrl(c)}" width="320" height="260" loading="lazy" referrerpolicy="no-referrer" alt="Live view of ${esc(c[2])}"></a><figcaption>${esc(c[2])}</figcaption></figure>`; }).join('')}</div><p class="note">Caltrans cameras. New picture about every minute. The time is printed on each one. Snow on the lens or darkness can hide the view.</p>` : ''}</div>`;
+}
+function draw() {
+  for (const b of $('main').querySelectorAll('[data-weather]')) drawHours(b);
+  for (const b of $('main').querySelectorAll('[data-hist]')) drawSeason(b.dataset.hist);
+}
 
 // Views
 const view = () => { const h = location.hash.slice(1); return h === 'resorts' || (h.startsWith('r-') && byId[h.slice(2)]) ? h : 'favorites'; };
 
 function favorites() {
+  const { tab } = saved, body = { snow: id => `<div class="row">${past(id)}${bars(data[id])}</div>`, weather, history }[tab];
   const val = { five: w => w.five[0], all: w => Snow.sum(w.ahead.map(d => d.snow)), last: (w, id) => Snow.morning(w, depths[id]).cm }[saved.sort];
   const score = id => (saved.sort === 'depth' ? depthOf(id).cm : data[id] && val?.(data[id], id)) ?? -1;
   const ids = [...saved.favs].sort((a, b) => saved.sort === 'name' ? byId[a].name.localeCompare(byId[b].name) : score(b) - score(a));
   const at = Math.min(...ids.map(id => data[id]?.at).filter(ok));
   $('main').innerHTML = `${roads()}<div class="bar"><h1>Your mountains</h1>${ok(at) ? `<span class="note">Updated ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>` : ''}
-<select id="sort" aria-label="Sort by">${[['five', 'Most snow, 5 days'], ['all', 'Most snow, 15 days'], ['last', 'Most snow, 24 hours to 6 AM'], ['depth', 'Deepest snow'], ['name', 'Name']].map(([v, t]) => `<option value="${v}"${v === saved.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>
-<button class="btn" type="button" data-refresh>${loading ? 'Loading…' : 'Refresh'}</button><a class="btn go" href="#resorts">Add resort</a></div>${failure()}` +
+${tab === 'cams' ? '' : `<select id="sort" aria-label="Sort by">${[['five', 'Most snow, 5 days'], ['all', 'Most snow, 15 days'], ['last', 'Most snow, 24 hours to 6 AM'], ['depth', 'Deepest snow'], ['name', 'Name']].map(([v, t]) => `<option value="${v}"${v === saved.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>`}
+<button class="btn" type="button" data-refresh>${loading ? 'Loading…' : 'Refresh'}</button><a class="btn go" href="#resorts">Add resort</a></div>
+<div class="tabs" role="group" aria-label="Show">${Object.entries(TABS).map(([k, t]) => `<button type="button" data-tab="${k}" aria-pressed="${k === tab}">${t}</button>`).join('')}</div>${failure()}` +
     (ids.map(id => { const r = byId[id], w = data[id];
-      return `<article class="res"><div class="top">${star(id)}<div><h2><a href="#r-${id}">${esc(r.name)}</a></h2><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${w ? `<div class="row">${past(id)}${bars(w)}</div>` : `<p class="note">${loading ? 'Loading forecast…' : 'No forecast yet.'}</p>`}</article>`; }).join('') ||
+      return `<article class="res"><div class="top">${star(id)}<div><h2><a href="#r-${id}">${esc(r.name)}</a></h2><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${tab === 'cams' ? cams(r) : w ? body(id) : `<p class="note">${loading ? 'Loading forecast…' : 'No forecast yet.'}</p>`}</article>`; }).join('') ||
       '<p>No favorites yet. Open <a href="#resorts">all resorts</a> and tap a star to add one.</p>');
+  draw();
+  if (tab === 'history') ids.forEach(loadSeason);
 }
 
 const plain = s => s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’'.]/g, '').toLowerCase();
@@ -149,21 +172,17 @@ function list() {
     rows.map(r => `<div class="li">${star(r.id)}<div><a href="#r-${r.id}">${esc(r.name)}</a><p class="meta">${meta(r)}</p></div><div class="track"><i style="width:${Math.max(0, rank(r.id)) / top * 100}%"></i></div><b class="num">${snow(ranks?.[r.id]?.five)}</b><b class="num">${snow(ranks?.[r.id]?.all)}</b></div>`).join('');
 }
 
-const METRICS = { snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
 function detail(id) {
   const r = byId[id], w = data[id];
   $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
 <div class="row">${past(id)}${bars(w)}</div>
-<section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${outlook(d)}</small></button>`).join('')}</div>
-<div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
-<div class="scroll"><svg id="hours" role="img"></svg></div>
-<p class="note" id="hnote"></p></section>
-<section id="hist"><h2>Season so far</h2><div><p class="note">Loading season…</p></div></section>${r.traffic ? roads() : ''}` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`);
-  if (w) { drawHours(id); drawSeason(id); loadSeason(id); }
+<section><h2>Hour by hour</h2>${weather(id)}</section>
+<section><h2>Season so far</h2>${history(id)}</section>
+<section><h2>Cams</h2>${cams(r)}</section>${r.traffic ? roads() : ''}` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`);
+  if (w) { draw(); loadSeason(id); }
 }
-function drawHours(id) {
-  const svg = $('hours'); if (!svg) return;
-  const w = data[id], d = w.ahead[day], hs = w.hours.filter(h => h.time.slice(0, 10) === d.date);
+function drawHours(box) {
+  const svg = box.querySelector('svg'), w = data[box.dataset.weather], d = w.ahead[day], hs = w.hours.filter(h => h.time.slice(0, 10) === d.date);
   const conv = { snow: v => saved.metric ? v : v / 2.54, temp: v => saved.metric ? v : v * 1.8 + 32, wind: v => saved.metric ? v : v / 1.609344 };
   conv.feels = conv.temp;
   const f = conv[metric] || (v => v), get = h => ok(h[metric]) ? f(h[metric]) : null, gust = h => ok(h.gust) ? f(h.gust) : null;
@@ -190,10 +209,10 @@ function drawHours(id) {
   svg.innerHTML = out + `<path d="M0 ${base}H${W}" stroke="var(--line)"/>` + hs.map((h, i) => `<text class="s" x="${x(i)}" y="230" text-anchor="middle">${hour(h.time)}</text>`).join('');
   svg.setAttribute('aria-label', `${METRICS[metric]} by hour: ` + hs.map(h => hour(h.time) + ' ' + (ok(get(h)) ? label(get(h)) : 'unknown')).join(', '));
   const unit = { snow: saved.metric ? 'Centimeters each hour' : 'Inches each hour', wind: `${U().wind}. Short bar and upper number: steady wind. Tall bar and lower number: gusts`, temp: U().temp, feels: U().temp }[metric] || 'Percent';
-  $('hnote').textContent = `${date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}. ${unit}. Resort time${w.tz ? ' (' + w.tz + ')' : ''}. Sunrise ${clock(d.rise)}, sunset ${clock(d.set)}.`;
+  box.querySelector('.hnote').textContent = `${date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}. ${unit}. Resort time${w.tz ? ' (' + w.tz + ')' : ''}. Sunrise ${clock(d.rise)}, sunset ${clock(d.set)}.`;
 }
 function drawSeason(id) {
-  const box = $('hist')?.lastElementChild, s = seasons[id]; if (!box || !s || s === 'wait') return;
+  const box = $('main').querySelector(`[data-hist="${id}"]`), s = seasons[id]; if (!box || !s || s === 'wait') return;
   if (s === 'fail') { box.innerHTML = '<p class="err">Season history did not load. <button class="btn" type="button" data-season>Try again</button></p>'; return; }
   const known = s.filter(d => ok(d.snow));
   if (!known.length) { box.innerHTML = '<p>No history for this season yet.</p>'; return; }
@@ -204,7 +223,8 @@ function drawSeason(id) {
   const rise = Math.abs(sensor?.above), gap = saved.metric ? Math.round(rise / 10) * 10 + ' m' : (Math.round(rise * 3.28084 / 50) * 50).toLocaleString() + ' ft';
   box.querySelector('.src').innerHTML = real ? `<b>Nearby sensor.</b> ${esc(sensor.name)}, ${away(sensor.km)} away${rise >= 100 ? ` and ${gap} ${sensor.above < 0 ? 'lower' : 'higher'} than our mid-mountain point` : ''}.${sensor.above <= -250 ? ' It sits well below the ski terrain, so this total probably reads low.' : ''}`
     : `<b>Model estimate.</b> ${sensor ? 'The nearby snow sensor has no usable data right now.' : 'There is no government snow sensor close to this resort.'}`;
-  box.querySelector('.facts').innerHTML = `<p><b class="num">${snow(total)}</b>since October 1</p><p><b class="num">${snow(best.snow)}</b>biggest day${best.snow > 0 ? ', ' + date(best.date, md) : ''}</p><p><b class="num">${known.filter(d => d.snow >= 15.24).length}</b>days over ${saved.metric ? '15 cm' : '6″'}</p>`;
+  const lately = n => s.slice(-n).filter(d => ok(d.snow)).reduce((a, d) => a + d.snow, 0);
+  box.querySelector('.facts').innerHTML = `<p><b class="num">${snow(total)}</b>since October 1</p>${s.length > 30 ? `<p><b class="num">${snow(lately(30))}</b>last 30 days</p>` : ''}<p><b class="num">${snow(lately(7))}</b>last 7 days</p><p><b class="num">${snow(best.snow)}</b>biggest day${best.snow > 0 ? ', ' + date(best.date, md) : ''}</p><p><b class="num">${known.filter(d => d.snow >= 15.24).length}</b>days over ${saved.metric ? '15 cm' : '6″'}</p>`;
   const svg = box.querySelector('svg'), strip = svg.parentElement;
   // Each day needs 12px for its number, so a long season or a phone scrolls sideways, newest days first.
   const W = Math.max(strip.clientWidth, s.length * 12), base = 190, c = W / s.length, top = Math.max(12, best.snow);
@@ -233,7 +253,7 @@ function drawSeason(id) {
   svg.onpointerleave = e => { if (e.pointerType === 'mouse') pick(-1); };
   svg.onblur = () => pick(-1);
   svg.onkeydown = e => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n) { e.preventDefault(); pick(Math.min(s.length - 1, Math.max(0, (at < 0 ? s.length : at) + n))); } };
-  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + (real ? `Worked out from snow depth and water readings at a USDA SNOTEL sensor, not reported by the resort, and big storm days can read high. The 5 days before today, above, are a model estimate and the 24 hours to 6 AM cover different hours, so they can differ.${filled ? ` ${filled} day${filled > 1 ? 's' : ''} without a reading use${filled > 1 ? '' : 's'} the model.` : ''}` : 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.') + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
+  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + (real ? `Worked out from snow depth and water readings at a USDA SNOTEL sensor, not reported by the resort, and big storm days can read high. “5 days before today” is a model estimate and “24 hours to 6 AM” covers different hours, so those can differ from this.${filled ? ` ${filled} day${filled > 1 ? 's' : ''} without a reading use${filled > 1 ? '' : 's'} the model.` : ''}` : 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.') + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
 }
 
 function render() {
@@ -259,14 +279,23 @@ $('main').addEventListener('click', e => {
     save(); v === 'resorts' ? list() : render();
     $('main').querySelector(`[data-star="${s.star}"]`)?.focus();
   } else if ('refresh' in s) { load(wanted(), true); loadDepths(wanted(), true); }
-  else if ('season' in s) { delete seasons[v.slice(2)]; loadSeason(v.slice(2)); }
+  else if ('season' in s) { const { hist } = b.closest('[data-hist]').dataset; delete seasons[hist]; loadSeason(hist); }
+  else if (s.tab) { saved.tab = s.tab; save(); if (s.tab === 'weather' && metric === 'snow') metric = 'temp'; render(); $('main').querySelector(`[data-tab="${s.tab}"]`).focus(); }
   else if (s.region || s.pass) { if (s.region) region = s.region; else pass = s.pass; press(b); list(); }
-  else if (s.day) { day = +s.day; press(b); drawHours(v.slice(2)); }
-  else if (s.metric) { metric = s.metric; press(b); drawHours(v.slice(2)); }
+  // One tap changes every mountain on the page, so the same day and measure can be compared.
+  else if (s.day || s.metric) {
+    if (s.day) day = +s.day; else metric = s.metric;
+    for (const o of $('main').querySelectorAll(s.day ? `[data-day="${s.day}"]` : `[data-metric="${s.metric}"]`)) press(o);
+    for (const box of $('main').querySelectorAll('[data-weather]')) drawHours(box);
+  }
 });
 const press = b => { for (const o of b.parentElement.children) o.setAttribute('aria-pressed', o === b); };
 let width = innerWidth;
-addEventListener('resize', () => { if (width === innerWidth) return; width = innerWidth; const v = view(); if (v.startsWith('r-') && data[v.slice(2)]) { drawHours(v.slice(2)); drawSeason(v.slice(2)); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(wanted()); loadDepths(wanted()); } });
+addEventListener('resize', () => { if (width === innerWidth) return; width = innerWidth; draw(); });
+const freshCams = () => { if (!document.hidden) for (const i of $('main').querySelectorAll('[data-cam]')) { i.src = camUrl(ROAD_CAMS[i.dataset.cam]); i.parentElement.href = i.src; } };
+setInterval(freshCams, 6e4);
+$('main').addEventListener('error', e => { if (e.target.dataset?.cam) e.target.closest('figure').classList.add('off'); }, true);
+$('main').addEventListener('load', e => { if (e.target.dataset?.cam) e.target.closest('figure').classList.remove('off'); }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { freshCams(); load(wanted()); loadDepths(wanted()); } });
 open();
 }

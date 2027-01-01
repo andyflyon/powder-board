@@ -11,7 +11,7 @@ saved.favs = saved.favs.filter(id => byId[id]);
 if (!['snow', 'weather', 'history', 'cams'].includes(saved.tab)) saved.tab = 'snow';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 
-const data = {}, seasons = {}, depths = {}, heights = {}, alerts = {}, FIVE_MIN = 3e5;
+const data = {}, seasons = {}, depths = {}, heights = {}, words = {}, alerts = {}, FIVE_MIN = 3e5;
 let chains = null, chainsAt = 0, closed = null, closedAt = 0;
 const opened = new Set();
 let ranks = null, ranksAt = 0, ranking = null, error = '', loading = false;
@@ -73,6 +73,16 @@ async function loadHeights(ids, force) {
   try { const got = await Snow.levels(need.map(id => byId[id])); for (const id of need) heights[id] = { ...got[id], at: Date.now() }; }
   catch { for (const id of need) heights[id] = { ...heights[id], failed: true }; }
   for (const b of $('main').querySelectorAll('[data-weather]')) drawHours(b);
+}
+// The National Weather Service's own day and night wording, in the units shown.
+async function loadWords(ids, force) {
+  if (view() === 'favorites' && saved.tab !== 'weather') return;
+  const units = !!saved.metric, need = ids.filter(id => byId[id].region.startsWith('U.S.') && (force || words[id]?.units !== units || Date.now() - words[id].at > HALF_HOUR));
+  await Promise.all(need.map(async id => {
+    const mine = words[id] = { at: Date.now(), units, list: words[id]?.units === units ? words[id].list : undefined };
+    try { Object.assign(mine, await Storm.words(byId[id], units)); } catch { mine.failed = true; }
+    if (words[id] === mine) for (const b of $('main').querySelectorAll(`[data-weather="${id}"]`)) drawHours(b);
+  }));
 }
 // Roads and warnings change fast in a storm, so they refresh every five minutes while the page is open.
 async function loadStorm(ids, force) {
@@ -241,14 +251,13 @@ function detail(id) {
   const r = byId[id], w = data[id];
   $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div><div data-storm="warn"></div>${failure()}` + (w ? `
 <div class="row">${past(id)}${bars(w)}</div>
-<section><h2>Hour by hour</h2>${weather(id)}</section>
+<section><h2>Weather</h2>${weather(id)}</section>
 <section><h2>Season so far</h2>${history(id)}</section>` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`) +
     // These need no forecast, so they stay when it is slow or fails.
     `<section><h2>Cams</h2>${cams(r)}</section>${r.traffic ? roads() : ''}`;
   drawStorm();
   if (w) { draw(); loadSeason(id); }
 }
-// Everything about one day together: its range or total for each measure, then a table with a column for each hour.
 // The chosen day at the base, the middle and the summit.
 function heightTable(id, d) {
   const { levels, elev: mid } = byId[id], got = heights[id];
@@ -259,6 +268,26 @@ function heightTable(id, d) {
     return x ? `<tr><th scope="row">${name} <small>${elev(m)}</small></th><td>${temp(x.hi)} <small>${temp(x.lo)}</small></td><td>${temp(cold.length ? Math.min(...cold) : null)}</td><td>${snow(x.snow)}</td><td>${wind(top('wind'))}</td><td>${wind(top('gust'))}</td></tr>` : ''; };
   return `<div class="tall"><table><thead><tr><th scope="col">Mountain</th><th scope="col">High, low</th><th scope="col">Feels, coldest</th><th scope="col">Snow</th><th scope="col">Wind, ${U().wind}</th><th scope="col">Gusts, ${U().wind}</th></tr></thead><tbody>${row('Summit', levels[1], got.summit)}${row('Middle', mid, data[id])}${row('Base', levels[0], got.base)}</tbody></table><p class="note">Strong summit wind can close upper lifts. These are forecasts, and summit gusts can be off by ${saved.metric ? '20 to 30 km/h' : '10 to 20 mph'}.</p></div>`;
 }
+// Day and night in words. U.S. resorts get the National Weather Service's text for about a week. Elsewhere, later, or if that
+// fails, the same kind of sentence is made from our own hours. Days run 6 AM to 6 PM, as the Weather Service has them.
+function dayNight(w, d, id) {
+  const r = byId[id], nws = words[id]?.units === !!saved.metric ? words[id] : null, us = r.region.startsWith('U.S.'), block = (name, t, text) => `<div><h3>${esc(name)} ${t}</h3><p>${esc(text)}</p></div>`;
+  if (us && !nws?.list && !nws?.failed) return '<p class="note dn">Loading day and night…</p>';
+  const list = (nws?.list || []).filter(p => p.start.slice(0, 10) === d.date && Date.parse(p.end) > Date.now());
+  if (list.length) return `<div class="dn">${list.map(p => block(p.name, `<small>${p.day ? 'high' : 'low'}</small> ${Math.round(p.temp)}°`, p.text)).join('')}<p class="note"><a href="https://forecast.weather.gov/MapClick.php?lat=${r.lat}&amp;lon=${r.lon}" target="_blank" rel="noopener">National Weather Service ↗</a>${nws.elev ? `, for about ${elev(Math.round(nws.elev / 10) * 10)}` : ''}. It is a separate forecast, so it can differ from the numbers below.</p></div>`;
+  const next = Snow.addDays(d.date, 1), now = w.hour, name = date(d.date, { weekday: 'long' }), today = d.date === w.today;
+  const parts = [[today ? 'Overnight' : '', d.date + 'T00:00', d.date + 'T06:00'], [today ? 'Today' : name, d.date + 'T06:00', d.date + 'T18:00', true], [today ? 'Tonight' : name + ' night', d.date + 'T18:00', next + 'T06:00']];
+  const made = parts.map(([title, from, to, sun]) => {
+    const hs = w.hours.filter(h => h.time >= from && h.time < to && h.time >= now), v = k => hs.map(h => h[k]).filter(ok), top = k => v(k).length ? Math.max(...v(k)) : null;
+    // A night cut short by the end of the forecast would give a wrong low.
+    if (!title || !v('temp').length || w.hours.at(-1).time < (sun ? d.date + 'T17:00' : to.slice(0, 11) + '05:00')) return '';
+    const fell = Snow.sum(hs.map(h => h.snow)), cloud = v('cloud').length ? Snow.sum(v('cloud')) / v('cloud').length : null, blow = hs.find(h => ok(h.wind) && h.wind === top('wind')), u = U().wind;
+    const clouds = !ok(cloud) || fell >= .254 && cloud < 50 ? '' : cloud < 20 ? (sun ? 'Sunny.' : 'Clear.') : cloud < 50 ? (sun ? 'Mostly sunny.' : 'Mostly clear.') : cloud < 85 ? 'Mostly cloudy.' : 'Cloudy.';
+    return block(title, `<small>${sun ? 'high' : 'low'}</small> ${temp(sun ? top('temp') : Math.min(...v('temp')))}`, [clouds, !ok(fell) ? '' : fell < .254 ? 'Little or no snow.' : `${snow(fell)} of new snow.`,
+      blow ? `Wind from the ${compass(blow.dir)} up to ${wind(blow.wind)} ${u}${top('gust') > blow.wind ? `, gusts to ${wind(top('gust'))} ${u}` : ''}.` : '', ok(top('chance')) ? `Chance of precipitation up to ${Math.round(top('chance'))}%.` : ''].filter(Boolean).join(' '));
+  }).join('');
+  return made && `<div class="dn">${made}<p class="note">Our wording, from the same forecast as the numbers below.${nws?.failed && !nws.list ? ' The National Weather Service text did not load.' : ''}${d.far ? ' This far out, it is only a rough guide.' : ''}</p></div>`;
+}
 function summary(w, d, hs, id) {
   const all = k => hs.map(h => h[k]).filter(ok), most = k => all(k).length ? Math.max(...all(k)) : null, least = k => all(k).length ? Math.min(...all(k)) : null;
   const mean = k => all(k).length ? Snow.sum(all(k)) / all(k).length : null, pct = v => ok(v) ? Math.round(v) + '%' : '–', u = ` ${U().wind}`;
@@ -266,29 +295,19 @@ function summary(w, d, hs, id) {
   const facts = [['High and low', `${temp(d.hi)} <small>${temp(d.lo)}</small>`, outlook(d)], ['Feels like', `${temp(most('feels'))} <small>${temp(least('feels'))}</small>`, 'warmest and coldest'],
     ['Snow', snow(d.snow), 'all day'], ['Wind', `${wind(most('wind'))}<small>${u}</small>`, `${windiest ? 'strongest, from ' + compass(windiest.dir) + ', ' : ''}gusts to ${wind(most('gust'))}`],
     ['Chance of precip', pct(most('chance')), 'at its highest'], ['Cloud', pct(mean('cloud')), 'average'], ['Humidity', pct(mean('humid')), 'average']];
-  const peak = heights[id]?.summit && new Map(heights[id].summit.hours.map(h => [h.time, h.gust]));
-  const heavy = Math.max(2.54, most('snow') || 0);
-  const rows = [['Temperature', h => temp(h.temp)], ['Feels like', h => temp(h.feels)],
-    [`Snow, ${U().snow.trim() === '″' ? 'in' : 'cm'}`, h => snowNum(h.snow), h => h.snow > 0 ? ` style="background:color-mix(in srgb,var(--snow) ${Math.round(8 + h.snow / heavy * 37)}%,transparent)"` : ''],
-    ['Chance, %', h => ok(h.chance) ? Math.round(h.chance) : '–'], [`Wind, ${U().wind}`, h => `${wind(h.wind)}<small>${compass(h.dir)}</small>`], [`Gusts, ${U().wind}`, h => wind(h.gust)], ...(peak ? [[`Summit gusts`, h => wind(peak.get(h.time))]] : []),
-    ['Cloud, %', h => ok(h.cloud) ? Math.round(h.cloud) : '–'], ['Humidity, %', h => ok(h.humid) ? Math.round(h.humid) : '–']];
-  return [`<dl class="sum">${facts.map(([t, v, n]) => `<div><dt>${t}</dt><dd><b class="num">${v}</b>${n}</dd></div>`).join('')}</dl>${heightTable(id, d)}`,
-    `<table><thead><tr><th scope="col">Hour</th>${hs.map(h => `<th scope="col">${hour(h.time)}</th>`).join('')}</tr></thead><tbody>${rows.map(([t, f, style]) => `<tr><th scope="row">${t}</th>${hs.map(h => `<td${style?.(h) || ''}>${f(h)}</td>`).join('')}</tr>`).join('')}</tbody></table>`];
+  return `${dayNight(w, d, id)}<dl class="sum">${facts.map(([t, v, n]) => `<div><dt>${t}</dt><dd><b class="num">${v}</b>${n}</dd></div>`).join('')}</dl>${heightTable(id, d)}`;
 }
 function drawHours(box) {
   const w = data[box.dataset.weather], d = w.ahead[day], hs = w.hours.filter(h => h.time.slice(0, 10) === d.date), area = box.querySelector('.scroll');
   const when = `${date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}.`, where = `Resort time${w.tz ? ' (' + w.tz + ')' : ''}. Sunrise ${clock(d.rise)}, sunset ${clock(d.set)}.`;
-  box.querySelectorAll('.sum, .tall').forEach(e => e.remove());
+  box.querySelectorAll('.sum, .tall, .dn').forEach(e => e.remove());
   if (metric === 'all') {
-    const [facts, table] = summary(w, d, hs, box.dataset.weather), left = area.scrollLeft;
-    area.insertAdjacentHTML('beforebegin', facts);
-    area.innerHTML = table; area.scrollLeft = left;
-    area.tabIndex = 0; area.setAttribute('role', 'region'); area.setAttribute('aria-label', `Hour by hour, ${when}`);
-    box.querySelector('.hnote').textContent = `${when} ${where}${area.scrollWidth > area.clientWidth ? ' Scroll the table sideways for later hours.' : ''}${d.far ? ' This far out, hourly numbers are only a rough guide.' : ''}`;
+    area.innerHTML = '';
+    area.insertAdjacentHTML('beforebegin', summary(w, d, hs, box.dataset.weather));
+    box.querySelector('.hnote').textContent = `${when} ${where}`;
     return;
   }
   if (!area.querySelector('svg')) area.innerHTML = '<svg class="hours" role="img"></svg>';
-  for (const a of ['tabindex', 'role', 'aria-label']) area.removeAttribute(a);
   const svg = area.firstElementChild;
   const conv = { snow: v => saved.metric ? v : v / 2.54, temp: v => saved.metric ? v : v * 1.8 + 32, wind: v => saved.metric ? v : v / 1.609344 };
   conv.feels = conv.temp;
@@ -371,13 +390,13 @@ function render() {
   if (v === 'favorites') favorites(); else if (v === 'resorts') resorts(); else detail(v.slice(2));
 }
 const wanted = () => view() === 'favorites' ? saved.favs : view() === 'resorts' ? [] : [view().slice(2)];
-const more = force => { loadHeights(wanted(), force); loadStorm(wanted(), force); };
+const more = force => { loadHeights(wanted(), force); loadWords(wanted(), force); loadStorm(wanted(), force); };
 function open() { day = 0; error = ''; scrollTo(0, 0); render(); load(wanted()); loadDepths(wanted()); more(); }
 
 addEventListener('hashchange', () => { if (view() !== 'resorts') $('q').value = ''; open(); });
 $('q').addEventListener('input', () => { if (view() === 'resorts') list(); else location.hash = 'resorts'; });
 addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); $('q').focus(); } });
-$('unit').addEventListener('click', () => { saved.metric = !saved.metric; save(); render(); });
+$('unit').addEventListener('click', () => { saved.metric = !saved.metric; save(); render(); loadWords(wanted()); });
 $('main').addEventListener('change', e => { if (e.target.id === 'sort') { saved.sort = e.target.value; save(); render(); $('sort').focus(); } });
 $('main').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -388,7 +407,7 @@ $('main').addEventListener('click', e => {
     $('main').querySelector(`[data-star="${s.star}"]`)?.focus();
   } else if ('refresh' in s) { load(wanted(), true); loadDepths(wanted(), true); more(true); }
   else if ('season' in s) { const { hist } = b.closest('[data-hist]').dataset; delete seasons[hist]; loadSeason(hist); }
-  else if (s.tab) { saved.tab = s.tab; save(); render(); loadHeights(wanted()); $('main').querySelector(`[data-tab="${s.tab}"]`).focus(); }
+  else if (s.tab) { saved.tab = s.tab; save(); render(); loadHeights(wanted()); loadWords(wanted()); $('main').querySelector(`[data-tab="${s.tab}"]`).focus(); }
   else if (s.region || s.pass) { if (s.region) region = s.region; else pass = s.pass; press(b); list(); }
   // One tap changes every mountain on the page, so the same day and measure can be compared.
   else if (s.day || s.metric) {

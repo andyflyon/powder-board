@@ -53,8 +53,8 @@ async function loadDepths(ids, force) {
   const at = Date.now();
   let got = {};
   for (const id of need) depths[id] = { ...depths[id], at };
-  try { got = await Snow.depths(need.map(id => byId[id])); } catch {}
-  for (const id of need) depths[id] = { at, done: true, ...(got[id] || (depths[id].cm !== undefined && { cm: depths[id].cm, time: depths[id].time })) };
+  try { got = await Snow.readings(need.map(id => byId[id])); } catch {}
+  for (const id of need) depths[id] = { ...(got[id] || depths[id]), at, done: true };
   const v = view(), box = $('main').querySelector('.past');
   if (v === 'favorites') render(); else if (box && need.includes(v.slice(2))) box.outerHTML = past(v.slice(2));
 }
@@ -62,9 +62,9 @@ async function loadDepths(ids, force) {
 function depthOf(id) {
   const w = data[id], d = depths[id];
   if (!w) return { cm: null };
-  const now = w.current.time;
-  if (ok(d?.cm) && Date.parse(now) - Date.parse(d.time) < 864e5)
-    return { cm: d.cm, from: `Sensor, ${d.time.slice(0, 10) === now.slice(0, 10) ? '' : date(d.time.slice(0, 10), { month: 'short', day: 'numeric' }) + ' '}${clock(d.time).replace(':00', '')}` };
+  const now = w.current.time, read = ok(d?.cm) && Snow.resortTime(d.time, w, d);
+  if (read && Date.parse(now) - Date.parse(read) < 864e5)
+    return { cm: d.cm, from: `Sensor, ${read.slice(0, 10) === now.slice(0, 10) ? '' : date(read.slice(0, 10), { month: 'short', day: 'numeric' }) + ' '}${clock(read).replace(':00', '')}` };
   if (byId[id].sensor && !d?.done) return { cm: null, from: 'Loading…' };
   // In midwinter the model often has almost no snow on mountains that are well covered.
   return [12, 1, 2, 3, 4].includes(+now.slice(5, 7)) && !(w.depth >= 10) ? { cm: null, from: 'No reliable reading' } : { cm: w.depth, from: 'Model estimate' };
@@ -105,8 +105,9 @@ function bars(w) {
     w.ahead.slice(g * 5, g * 5 + 5).map((d, i) => `<div><b>${snowNum(d.snow)}</b><i style="height:${(d.snow || 0) / top * 50}%"></i><span>${g + i ? wd(d.date) : 'Today'}<br>${dom(d.date)}</span></div>`).join('')}</div></div>`).join('')}</div>`;
 }
 function past(id) {
-  const w = data[id], d = depthOf(id);
-  return `<div class="past"><p>Last 24 hours<br><b class="num">${snow(w.last24)}</b></p><div>5 days before today <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div><span>Snow depth<small>${d.from}</small></span> <b>${snow(d.cm)}</b></div></div>`;
+  const w = data[id], d = depthOf(id), dawn = Snow.morning(w, depths[id]), since = Snow.since(w, depths[id]);
+  const from = s => s.sensor ? 'Sensor and model' : 'Model estimate', six = `6 AM${w.six.slice(0, 10) === w.today ? '' : ' ' + wd(w.six.slice(0, 10))}`;
+  return `<div class="past"><p>24 hours to ${six}<br><b class="num">${snow(dawn.cm)}</b><small>${from(dawn)}</small></p><div><span>Since ${six}<small>${from(since)}</small></span> <b>${snow(since.cm)}</b></div><div><span>5 days before today<small>Model estimate</small></span> <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div><span>Snow depth<small>${d.from ?? ''}</small></span> <b>${snow(d.cm)}</b></div></div>`;
 }
 const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a href="https://x.com/${r.x}" target="_blank" rel="noopener">@${r.x} on X ↗</a>` : ''}</p>`;
 
@@ -115,12 +116,12 @@ const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" tar
 const view = () => { const h = location.hash.slice(1); return h === 'resorts' || (h.startsWith('r-') && byId[h.slice(2)]) ? h : 'favorites'; };
 
 function favorites() {
-  const val = { five: w => w.five[0], all: w => Snow.sum(w.ahead.map(d => d.snow)), last: w => w.last24 }[saved.sort];
-  const score = id => (saved.sort === 'depth' ? depthOf(id).cm : data[id] && val?.(data[id])) ?? -1;
+  const val = { five: w => w.five[0], all: w => Snow.sum(w.ahead.map(d => d.snow)), last: (w, id) => Snow.morning(w, depths[id]).cm }[saved.sort];
+  const score = id => (saved.sort === 'depth' ? depthOf(id).cm : data[id] && val?.(data[id], id)) ?? -1;
   const ids = [...saved.favs].sort((a, b) => saved.sort === 'name' ? byId[a].name.localeCompare(byId[b].name) : score(b) - score(a));
   const at = Math.min(...ids.map(id => data[id]?.at).filter(ok));
   $('main').innerHTML = `${roads()}<div class="bar"><h1>Your mountains</h1>${ok(at) ? `<span class="note">Updated ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>` : ''}
-<select id="sort" aria-label="Sort by">${[['five', 'Most snow, 5 days'], ['all', 'Most snow, 15 days'], ['last', 'Most snow, last 24 hours'], ['depth', 'Deepest snow'], ['name', 'Name']].map(([v, t]) => `<option value="${v}"${v === saved.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>
+<select id="sort" aria-label="Sort by">${[['five', 'Most snow, 5 days'], ['all', 'Most snow, 15 days'], ['last', 'Most snow, 24 hours to 6 AM'], ['depth', 'Deepest snow'], ['name', 'Name']].map(([v, t]) => `<option value="${v}"${v === saved.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>
 <button class="btn" type="button" data-refresh>${loading ? 'Loading…' : 'Refresh'}</button><a class="btn go" href="#resorts">Add resort</a></div>${failure()}` +
     (ids.map(id => { const r = byId[id], w = data[id];
       return `<article class="res"><div class="top">${star(id)}<div><h2><a href="#r-${id}">${esc(r.name)}</a></h2><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${w ? `<div class="row">${past(id)}${bars(w)}</div>` : `<p class="note">${loading ? 'Loading forecast…' : 'No forecast yet.'}</p>`}</article>`; }).join('') ||
@@ -229,7 +230,7 @@ function drawSeason(id) {
   svg.onpointerleave = e => { if (e.pointerType === 'mouse') pick(-1); };
   svg.onblur = () => pick(-1);
   svg.onkeydown = e => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n) { e.preventDefault(); pick(Math.min(s.length - 1, Math.max(0, (at < 0 ? s.length : at) + n))); } };
-  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + (real ? `Worked out from snow depth and water readings at a USDA SNOTEL sensor, not reported by the resort, and big storm days can read high. Last 24 hours and the 5 days before today, above, are model estimates, so they can differ.${filled ? ` ${filled} day${filled > 1 ? 's' : ''} without a reading use${filled > 1 ? '' : 's'} the model.` : ''}` : 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.') + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
+  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + (real ? `Worked out from snow depth and water readings at a USDA SNOTEL sensor, not reported by the resort, and big storm days can read high. The 5 days before today, above, are a model estimate and the 24 hours to 6 AM cover different hours, so they can differ.${filled ? ` ${filled} day${filled > 1 ? 's' : ''} without a reading use${filled > 1 ? '' : 's'} the model.` : ''}` : 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.') + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
 }
 
 function render() {

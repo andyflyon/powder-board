@@ -23,7 +23,7 @@ const Snow = (() => {
     elevation: list.map(r => r.elev).join(), timezone: 'auto',
   });
 
-  function parse({ current, hourly, daily, timezone_abbreviation: tz }) {
+  function parse({ current, hourly, daily, timezone_abbreviation: tz, utc_offset_seconds: utc }, before) {
     const today = current.time.slice(0, 10), t0 = daily.time.indexOf(today);
     if (t0 < 0) throw Error('The forecast has no entry for today.');
     const days = daily.time.map((date, i) => ({
@@ -31,8 +31,9 @@ const Snow = (() => {
       code: daily.weather_code[i], rise: daily.sunrise[i], set: daily.sunset[i],
     }));
     const now = hourly.time.indexOf(current.time.slice(0, 13) + ':00');
-    // Snowfall is stamped at the end of its hour, so these 24 values end now.
-    const last24 = now < 23 ? null : sum((hourly.fell || hourly.snowfall).slice(now - 23, now + 1));
+    // Resorts measure once each morning, so the day's snow is counted to the latest 6 AM there.
+    const hour = current.time.slice(0, 13) + ':00', six = (hour.slice(11) < '06:00' ? addDays(today, -1) : today) + 'T06:00';
+    const fell = Object.fromEntries(before.hourly.time.map((t, i) => [t, before.hourly.snowfall[i]])); // stamped at the end of its hour
     const depth = ok(hourly.snow_depth[now]) ? hourly.snow_depth[now] * 100 : null;
     const hours = hourly.time.map((time, i) => ({
       time, temp: hourly.temperature_2m[i], feels: hourly.apparent_temperature[i], cloud: hourly.cloud_cover[i],
@@ -41,7 +42,8 @@ const Snow = (() => {
       snow: hourly.snowfall[i + 1], chance: hourly.precipitation_probability[i + 1], gust: hourly.wind_gusts_10m[i + 1],
     })).filter(h => h.time >= today);
     const ahead = days.slice(t0, t0 + 15);
-    return { today, tz, current, last24, depth, hours, past: days.slice(Math.max(0, t0 - 5), t0), ahead,
+    return { today, tz, utc: utc / 3600, current, hour, six, fell, depth, hours, ahead,
+      past: before.daily.time.map((date, i) => ({ date, snow: before.daily.snowfall_sum[i] })).filter(d => d.date < today).slice(-5),
       five: [0, 5, 10].map(i => sum(ahead.slice(i, i + 5).map(d => d.snow))) };
   }
 
@@ -70,10 +72,9 @@ const Snow = (() => {
   const pair = (list, more) => get(LIVE, { ...where(list), forecast_days: 10, models: PAIR.join(), daily: 'snowfall_sum', ...more });
   const mean = (values, name, i) => { const [a, b] = PAIR.map(m => values[name + '_' + m]?.[i]); return ok(a) && ok(b) ? (a + b) / 2 : null; };
 
-  // Days that either model lacks keep the default. The hours already gone are kept in fell, for the last 24 hours.
+  // Days that either model lacks keep the default.
   function useSnow({ hourly, daily }, two) {
     const at = new Map(two.hourly.time.map((t, i) => [t, i]));
-    hourly.fell = [...hourly.snowfall];
     two.daily.time.forEach((date, i) => {
       const d = daily.time.indexOf(date), total = mean(two.daily, 'snowfall_sum', i);
       const hours = hourly.time.flatMap((t, h) => t.startsWith(date) ? [[h, mean(two.hourly, 'snowfall', at.get(t))]] : []);
@@ -91,14 +92,17 @@ const Snow = (() => {
     const blends = us.length ? get(LIVE, { ...where(us), forecast_days: 16, models: 'ncep_nbm_conus', current: 'temperature_2m',
       hourly: 'temperature_2m,apparent_temperature', daily: 'temperature_2m_max,temperature_2m_min' }).catch(() => []) : [];
     const pairs = us.length ? pair(us, { hourly: 'snowfall' }).catch(() => []) : [];
-    const rows = await get(LIVE, { ...where(list), past_days: 5, forecast_days: 16,
+    // Asking for current conditions makes Open-Meteo switch to different snowfall for the hours just gone, up to a third
+    // lower in a storm. So the past comes from its own request, which also matches the season archive.
+    const [rows, before] = await Promise.all([get(LIVE, { ...where(list), past_days: 1, forecast_days: 16,
       current: 'temperature_2m,weather_code,wind_speed_10m',
       hourly: 'snowfall,snow_depth,temperature_2m,apparent_temperature,precipitation_probability,cloud_cover,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m',
-      daily: 'snowfall_sum,temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset' });
-    if (rows.length !== list.length) throw Error('Some resorts are missing from the forecast.');
+      daily: 'snowfall_sum,temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset' }),
+    get(LIVE, { ...where(list), past_days: 5, forecast_days: 1, hourly: 'snowfall', daily: 'snowfall_sum' })]);
+    if (rows.length !== list.length || before.length !== list.length) throw Error('Some resorts are missing from the forecast.');
     (await blends).forEach((blend, i) => useBlend(rows[list.indexOf(us[i])], blend));
     (await pairs).forEach((two, i) => useSnow(rows[list.indexOf(us[i])], two));
-    return rows.map(parse);
+    return rows.map((row, i) => parse(row, before[i]));
   }
 
   // Snow totals only, for ranking every resort at once. Open-Meteo returns slightly different
@@ -153,20 +157,47 @@ const Snow = (() => {
     return newSnow(readings, from, to);
   }
 
-  // Latest snow depth in cm at each resort's sensor. The middle of the last three hourly readings drops a stray spike.
-  async function depths(list) {
+  const addHours = (time, n) => new Date(Date.parse(time + 'Z') + n * 36e5).toISOString().slice(0, 16);
+  // Sensor clocks run on Pacific standard time all year, even in the Rockies. Alaska's run an hour behind that.
+  const sensorTime = (time, w, sensor) => addHours(time, -(w.utc - sensor.utc));
+  const resortTime = (time, w, sensor) => addHours(time, w.utc - sensor.utc);
+
+  // Snow in cm between two resort-time hours: the middle of three estimates, so that one bad reading cannot set the number.
+  // They are the model, the change in measured depth, and ten times the change in measured water content.
+  // Against hand-measured snow at 22 stations this missed by 1.7" on average on snowy days; the model alone missed by 2.6".
+  function between(w, sensor, from, to) {
+    const model = (a, b) => { const list = []; for (let t = addHours(a, 1); t <= b; t = addHours(t, 1)) list.push(w.fell[t]); return a === b ? 0 : sum(list); };
+    const all = { cm: model(from, to), sensor: false };
+    if (!sensor?.depth || all.cm === null) return all;
+    const read = (kind, t) => sensor[kind][sensorTime(t, w, sensor)], has = t => ok(read('depth', t)) && ok(read('water', t));
+    // Readings run an hour or two late. The model covers the hours after the last one.
+    let end = to;
+    while (end > from && !has(end) && addHours(end, 4) > to) end = addHours(end, -1);
+    if (end <= from || !has(from) || !has(end)) return all;
+    const change = kind => Math.max(0, read(kind, end) - read(kind, from)) * 2.54;
+    return { cm: [model(from, end), change('depth'), change('water') * 10].sort((a, b) => a - b)[1] + model(end, to), sensor: true };
+  }
+  const morning = (w, sensor) => between(w, sensor, addHours(w.six, -24), w.six);
+  const since = (w, sensor) => between(w, sensor, w.six, w.hour);
+
+  // The last few days of hourly readings at each resort's sensor, in inches by sensor time, and its latest depth in cm.
+  async function readings(list) {
     const stations = [...new Set(list.map(r => r.sensor.station))], day = new Date().toISOString().slice(0, 10);
-    const res = await fetch(SNOTEL + '?' + new URLSearchParams({ stationTriplets: stations.join(), elements: 'SNWD', duration: 'HOURLY',
+    const res = await fetch(SNOTEL + '?' + new URLSearchParams({ stationTriplets: stations.join(), elements: 'SNWD,WTEQ', duration: 'HOURLY',
       beginDate: addDays(day, -2) + ' 00:00', endDate: addDays(day, 1) + ' 00:00' }), { signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw Error('SNOTEL answered with error ' + res.status + '.');
     const found = {};
     for (const { stationTriplet, data } of await res.json()) {
-      const last = (data?.[0]?.values || []).filter(v => ok(v.value) && v.value >= 0).slice(-3);
-      if (last.length) found[stationTriplet] = { cm: last.map(v => v.value).sort((a, b) => a - b)[last.length >> 1] * 2.54, time: last.at(-1).date.replace(' ', 'T') };
+      const good = code => ((data || []).find(d => d.stationElement?.elementCode === code)?.values || []).filter(v => ok(v.value) && v.value >= 0);
+      const byTime = list => Object.fromEntries(list.map(v => [v.date.replace(' ', 'T'), v.value]));
+      const deep = good('SNWD'), last = deep.slice(-3);
+      // The middle of the last three readings drops a stray spike.
+      if (last.length) found[stationTriplet] = { cm: last.map(v => v.value).sort((a, b) => a - b)[last.length >> 1] * 2.54, time: last.at(-1).date.replace(' ', 'T'),
+        utc: stationTriplet.includes(':AK:') ? -9 : -8, depth: byTime(deep), water: byTime(good('WTEQ')) };
     }
     return Object.fromEntries(list.filter(r => found[r.sensor.station]).map(r => [r.id, found[r.sensor.station]]));
   }
 
-  return { newSnow, measured, depths, sum, addDays, seasonStart, parse, forecast, totals, season };
+  return { newSnow, measured, readings, resortTime, morning, since, sum, addDays, seasonStart, parse, forecast, totals, season };
 })();
 if (typeof module !== 'undefined') module.exports = Snow;

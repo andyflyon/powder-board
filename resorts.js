@@ -292,9 +292,9 @@ cortina|itcortina
 cervinia|itbreuil
 grandvalira`.trim().split('\n')) {
   const [id, slug = id] = row.split('|');
-  RESORTS.find(r => r.id === id).openSnow = `https://opensnow.com/location/${slug}/snow-report`;
+  RESORTS.find(r => r.id === id).openSnow = `https://opensnow.com/location/${slug}/snow-summary`;
 }
 // These two have no page of their own that we could find, so they open the regional report.
-RESORTS.find(r => r.id === 'niseko').openSnow = 'https://opensnow.com/explore/regions/niseko/snow-report';
-RESORTS.find(r => r.id === 'mt-baldy').openSnow = 'https://opensnow.com/explore/regions/socal/snow-report';
+RESORTS.find(r => r.id === 'niseko').openSnow = 'https://opensnow.com/explore/regions/niseko/snow-summary';
+RESORTS.find(r => r.id === 'mt-baldy').openSnow = 'https://opensnow.com/explore/regions/socal/snow-summary';
 if (typeof module !== 'undefined') module.exports = RESORTS;

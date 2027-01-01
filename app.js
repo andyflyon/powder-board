@@ -8,7 +8,7 @@ const KEY = 'powder-board', HALF_HOUR = 18e5;
 const saved = { favs: ['mammoth', 'palisades', 'alta', 'jackson-hole', 'vail', 'whistler'], metric: false, sort: 'five', tab: 'snow' };
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY))); } catch {}
 saved.favs = saved.favs.filter(id => byId[id]);
-saved.tab = 'snow'; // the home page always opens on Snowfall, whatever was open last time
+if (!['snow', 'weather', 'history', 'cams'].includes(saved.tab)) saved.tab = 'snow';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 
 const data = {}, seasons = {}, depths = {}, heights = {}, words = {}, alerts = {}, FIVE_MIN = 3e5;

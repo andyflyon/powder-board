@@ -91,6 +91,14 @@ const Storm = (() => {
     const order = ['Warning', 'Watch', 'Advisory'];
     return [...out.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   }
-  return { ROADS, ROUTES, chains, closures, road, alerts };
+  // The Weather Service's written forecast: about seven days of day and night periods for the map square a resort is in.
+  const squares = {};
+  async function words({ id, lat, lon }, metric) {
+    const again = f => f().catch(f); // this service fails now and then, and a second try usually works
+    squares[id] ??= (await again(() => json(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`))).properties.forecast;
+    const { elevation, periods } = (await again(() => json(`${squares[id]}?units=${metric ? 'si' : 'us'}`))).properties;
+    return { elev: elevation?.value, list: periods.map(p => ({ name: p.name, start: p.startTime, end: p.endTime, day: p.isDaytime, temp: p.temperature, text: p.detailedForecast })) };
+  }
+  return { ROADS, ROUTES, chains, closures, road, alerts, words };
 })();
 if (typeof module !== 'undefined') module.exports = Storm;

@@ -2,7 +2,7 @@
 for (const [id, handle] of [['heavenly', 'HVconditions'], ['northstar', 'northstarmtn'], ['kirkwood', 'KWconditions']])
   RESORTS.find(r => r.id === id).x = handle;
 
-// Resorts' own pages, shown in a second row under the name. The resort cams link comes from cams.js.
+// Resorts' own pages, shown under the name. The resort cams link comes from cams.js.
 for (const [id, site, park] of [['heavenly', 'skiheavenly', 'parkheavenly'], ['northstar', 'northstarcalifornia', 'parknorthstar'], ['kirkwood', 'kirkwood', 'parkkirkwood']]) {
   const now = `https://www.${site}.com/the-mountain/mountain-conditions/`;
   Object.assign(RESORTS.find(r => r.id === id), { report: now + 'snow-and-weather-report.aspx', lifts: now + 'terrain-and-lift-status.aspx',
@@ -10,14 +10,14 @@ for (const [id, site, park] of [['heavenly', 'skiheavenly', 'parkheavenly'], ['n
 }
 
 // Caltrans road condition pages, by highway number.
-const ROADS = [[80, 'I-80'], [50, 'Highway 50'], [88, 'Highway 88']];
+const ROADS = [[80, 'I-80'], [50, 'CA50'], [88, 'CA88']];
 // Caltrans live map, set to the Tahoe area with closures and traffic speeds.
 const QUICKMAP = 'https://quickmap.dot.ca.gov/?view=38.7946%2C-119.8150%2C9&layers=full_closures%2Clane_closures%2Cspeed';
 
 // Road accounts, and the resorts those roads lead to.
 const TRAFFIC = [
-  ['CaltransDist3', 'Caltrans District 3', 'Interstate 80, Highway 50 and Highway 89 around Tahoe'],
-  ['CaltransDist10', 'Caltrans District 10', 'Highway 88 to Kirkwood, Highway 4 to Bear Valley, Highway 108 to Dodge Ridge'],
+  ['CaltransDist3', 'District 3', 'Interstate 80, Highway 50 and Highway 89 around Tahoe'],
+  ['CaltransDist10', 'District 10', 'Highway 88 to Kirkwood, Highway 4 to Bear Valley, Highway 108 to Dodge Ridge'],
   ['CHPPlacerville', 'CHP Placerville', 'Highway 50 between Placerville and the Sierra'],
 ];
 for (const id of ['palisades', 'alpine-meadows', 'heavenly', 'northstar', 'kirkwood', 'sierra-at-tahoe', 'sugar-bowl', 'mt-rose', 'bear-valley',

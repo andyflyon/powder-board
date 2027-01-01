@@ -101,7 +101,7 @@ const nowLine = w => `${temp(w.current.temperature_2m)} ${sky(w.current.weather_
 const failure = () => error ? `<div class="err" role="alert">${esc(error)} <button class="btn" type="button" data-refresh>Try again</button></div>` : '';
 
 const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="links conditions">Road conditions: ${ROADS.map(([n, name]) => `<a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${n}" target="_blank" rel="noopener">${name} ↗</a>`).join('')}<a href="${esc(QUICKMAP)}" target="_blank" rel="noopener">QuickMap ↗</a></p><div class="roads">${TRAFFIC.map(([x, name, what]) =>
-  `<p><a href="https://x.com/${x}" target="_blank" rel="noopener">${name} on X ↗</a><br><span class="note">${what}</span></p>`).join('')}</div></section>`;
+  `<p><a href="https://x.com/${x}" target="_blank" rel="noopener">${name} ↗</a><br><span class="note">${what}</span></p>`).join('')}</div></section>`;
 
 function bars(w) {
   const top = Math.max(12, ...w.ahead.map(d => d.snow || 0));
@@ -113,7 +113,9 @@ function past(id) {
   const from = s => s.sensor ? 'Sensor and model' : 'Model estimate', six = `6 AM${w.six.slice(0, 10) === w.today ? '' : ' ' + wd(w.six.slice(0, 10))}`;
   return `<div class="past"><p>24 hours to ${six}<br><b class="num">${snow(dawn.cm)}</b><small>${from(dawn)}</small></p><div><span>Since ${six}<small>${from(since)}</small></span> <b>${snow(since.cm)}</b></div><div><span>5 days before today<small>Model estimate</small></span> <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div><span>Snow depth<small>${d.from ?? ''}</small></span> <b>${snow(d.cm)}</b></div></div>`;
 }
-const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a href="https://x.com/${r.x}" target="_blank" rel="noopener">@${r.x} on X ↗</a>` : ''}</p>${r.report ? `<p class="links own">${[['report', 'Snow report'], ['lifts', 'Lifts and terrain'], ['cams', 'Resort cams'], ['parking', 'Parking']].map(([k, t]) => `<a href="${r[k]}" target="_blank" rel="noopener">${t} ↗</a>`).join('')}</p>` : ''}`;
+const links = r => `<p class="links">${[['openSnow', 'OpenSnow'], ['x', 'X'], ['report', 'Snow report'], ['lifts', 'Lifts'], ['cams', 'Cams'], ['parking', 'Parking']]
+  // Cams are listed here only beside the resort's other pages. Every resort has them under Cams.
+  .filter(([k]) => r[k] && (k !== 'cams' || r.report)).map(([k, t]) => `<a href="${k === 'x' ? 'https://x.com/' + r.x : r[k]}"${k === 'x' ? ` aria-label="${esc(r.name)} on X"` : ''} target="_blank" rel="noopener">${t} ↗</a>`).join('')}</p>`;
 
 const TABS = { snow: 'Snowfall', weather: 'Weather', history: 'History', cams: 'Cams' };
 const METRICS = { all: 'Summary', snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };

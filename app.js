@@ -113,7 +113,7 @@ function past(id) {
   const from = s => s.sensor ? 'Sensor and model' : 'Model estimate', six = `6 AM${w.six.slice(0, 10) === w.today ? '' : ' ' + wd(w.six.slice(0, 10))}`;
   return `<div class="past"><p>24 hours to ${six}<br><b class="num">${snow(dawn.cm)}</b><small>${from(dawn)}</small></p><div><span>Since ${six}<small>${from(since)}</small></span> <b>${snow(since.cm)}</b></div><div><span>5 days before today<small>Model estimate</small></span> <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div><span>Snow depth<small>${d.from ?? ''}</small></span> <b>${snow(d.cm)}</b></div></div>`;
 }
-const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a href="https://x.com/${r.x}" target="_blank" rel="noopener">@${r.x} on X ↗</a>` : ''}</p>`;
+const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a href="https://x.com/${r.x}" target="_blank" rel="noopener">@${r.x} on X ↗</a>` : ''}</p>${r.report ? `<p class="links own">${[['report', 'Snow report'], ['lifts', 'Lifts and terrain'], ['cams', 'Resort cams'], ['parking', 'Parking']].map(([k, t]) => `<a href="${r[k]}" target="_blank" rel="noopener">${t} ↗</a>`).join('')}</p>` : ''}`;
 
 const TABS = { snow: 'Snowfall', weather: 'Weather', history: 'History', cams: 'Cams' };
 const METRICS = { all: 'Summary', snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
@@ -177,8 +177,9 @@ function detail(id) {
   $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
 <div class="row">${past(id)}${bars(w)}</div>
 <section><h2>Hour by hour</h2>${weather(id)}</section>
-<section><h2>Season so far</h2>${history(id)}</section>
-<section><h2>Cams</h2>${cams(r)}</section>${r.traffic ? roads() : ''}` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`);
+<section><h2>Season so far</h2>${history(id)}</section>` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`) +
+    // These need no forecast, so they stay when it is slow or fails.
+    `<section><h2>Cams</h2>${cams(r)}</section>${r.traffic ? roads() : ''}`;
   if (w) { draw(); loadSeason(id); }
 }
 // Everything about one day together: its range or total for each measure, then a table with a column for each hour.

@@ -2,6 +2,13 @@
 for (const [id, handle] of [['heavenly', 'HVconditions'], ['northstar', 'northstarmtn'], ['kirkwood', 'KWconditions']])
   RESORTS.find(r => r.id === id).x = handle;
 
+// Resorts' own pages, shown in a second row under the name. The resort cams link comes from cams.js.
+for (const [id, site, park] of [['heavenly', 'skiheavenly', 'parkheavenly'], ['northstar', 'northstarcalifornia', 'parknorthstar'], ['kirkwood', 'kirkwood', 'parkkirkwood']]) {
+  const now = `https://www.${site}.com/the-mountain/mountain-conditions/`;
+  Object.assign(RESORTS.find(r => r.id === id), { report: now + 'snow-and-weather-report.aspx', lifts: now + 'terrain-and-lift-status.aspx',
+    parking: `https://reserve.inflowparking.com/qr/${park}/welcome` });
+}
+
 // Caltrans road condition pages, by highway number.
 const ROADS = [[80, 'I-80'], [50, 'Highway 50'], [88, 'Highway 88']];
 // Caltrans live map, set to the Tahoe area with closures and traffic speeds.

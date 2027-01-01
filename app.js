@@ -146,10 +146,9 @@ function list() {
 const METRICS = { snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
 function detail(id) {
   const r = byId[id], w = data[id];
-  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}
-${r.openSnow ? `<p class="out"><a class="btn" href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a></p>` : ''}` + (w ? `
+  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
 <div class="row">${past(w)}${bars(w)}</div>
-${r.x ? `<p class="links"><a class="btn" href="https://x.com/${r.x}" target="_blank" rel="noopener">Resort updates on X: @${r.x} ↗</a></p>` : ''}<section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
+<p class="links">${r.openSnow ? `<a class="btn" href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a class="btn" href="https://x.com/${r.x}" target="_blank" rel="noopener">Resort updates on X: @${r.x} ↗</a>` : ''}</p><section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
 <div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
 <div class="scroll"><svg id="hours" role="img"></svg></div>
 <p class="note" id="hnote"></p></section>

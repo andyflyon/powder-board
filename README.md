@@ -10,4 +10,4 @@ Open `index.html` in a browser. There is nothing to install or build, and it nee
 - `app.js`: views, charts, favorites and units
 - `links.js`: X accounts for resorts and road traffic
 
-Weather data comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Its free service is for noncommercial use. Season totals at 48 western U.S. resorts are worked out from nearby USDA SNOTEL snow sensors. Everything else is a model estimate. None are resort measurements. Pass labels can change each season.
+Weather data comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Its free service is for noncommercial use. Season totals and snow depth at 48 western U.S. resorts come from nearby USDA SNOTEL snow sensors. Everything else is a model estimate. None are resort measurements. Pass labels can change each season.

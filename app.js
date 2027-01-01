@@ -10,7 +10,7 @@ try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY))); } catch {}
 saved.favs = saved.favs.filter(id => byId[id]);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 
-const data = {}, seasons = {};
+const data = {}, seasons = {}, depths = {};
 let ranks = null, ranksAt = 0, ranking = null, error = '', loading = false;
 let region = 'All', pass = 'All', day = 0, metric = 'snow';
 
@@ -46,6 +46,29 @@ async function load(ids, force) {
   } catch (e) { error = e.name === 'TypeError' || e.name === 'TimeoutError' ? 'Could not reach Open-Meteo. Check your connection.' : e.message; }
   loading = false; render();
 }
+// Measured depth arrives on its own, so a slow or broken sensor service never holds up the forecast.
+async function loadDepths(ids, force) {
+  const need = ids.filter(id => byId[id].sensor && (force || !depths[id] || Date.now() - depths[id].at > HALF_HOUR));
+  if (!need.length) return;
+  const at = Date.now();
+  let got = {};
+  for (const id of need) depths[id] = { ...depths[id], at };
+  try { got = await Snow.depths(need.map(id => byId[id])); } catch {}
+  for (const id of need) depths[id] = { at, done: true, ...(got[id] || (depths[id].cm !== undefined && { cm: depths[id].cm, time: depths[id].time })) };
+  const v = view(), box = $('main').querySelector('.past');
+  if (v === 'favorites') render(); else if (box && need.includes(v.slice(2))) box.outerHTML = past(v.slice(2));
+}
+// What to show for a resort: a recent sensor reading, else the model, else nothing we would trust.
+function depthOf(id) {
+  const w = data[id], d = depths[id];
+  if (!w) return { cm: null };
+  const now = w.current.time;
+  if (ok(d?.cm) && Date.parse(now) - Date.parse(d.time) < 864e5)
+    return { cm: d.cm, from: `Sensor, ${d.time.slice(0, 10) === now.slice(0, 10) ? '' : date(d.time.slice(0, 10), { month: 'short', day: 'numeric' }) + ' '}${clock(d.time).replace(':00', '')}` };
+  if (byId[id].sensor && !d?.done) return { cm: null, from: 'Loading…' };
+  // In midwinter the model often has almost no snow on mountains that are well covered.
+  return [12, 1, 2, 3, 4].includes(+now.slice(5, 7)) && !(w.depth >= 10) ? { cm: null, from: 'No reliable reading' } : { cm: w.depth, from: 'Model estimate' };
+}
 function loadRanks() {
   if (ranking || Date.now() - ranksAt < 2 * HALF_HOUR) return;
   ranksAt = Date.now(); // also spaces out retries after a failure
@@ -73,56 +96,35 @@ const meta = r => `${esc(r.area)}, ${elev(r.elev)}${r.pass ? ', ' + r.pass + ' P
 const nowLine = w => `${temp(w.current.temperature_2m)} ${sky(w.current.weather_code)}, wind ${wind(w.current.wind_speed_10m)} ${U().wind}`;
 const failure = () => error ? `<div class="err" role="alert">${esc(error)} <button class="btn" type="button" data-refresh>Try again</button></div>` : '';
 
-const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="note">Road closures, chain controls and delays, posted on X.</p><div class="roads">${TRAFFIC.map(([x, name, what]) =>
-  `<p><b>${name}</b><br>${what}<br><a href="https://x.com/${x}" target="_blank" rel="noopener">@${x} ↗</a></p>`).join('')}</div></section>`;
+const roads = () => `<section id="traffic"><h2>Traffic info</h2><div class="roads">${TRAFFIC.map(([x, name, what]) =>
+  `<p><a href="https://x.com/${x}" target="_blank" rel="noopener">${name} on X ↗</a><br><span class="note">${what}</span></p>`).join('')}</div></section>`;
 
 function bars(w) {
   const top = Math.max(12, ...w.ahead.map(d => d.snow || 0));
   return `<div class="groups">${['Next 5 days', 'Days 6–10', 'Days 11–15'].map((t, g) => `<div class="g"><p>${t} <b>${snow(w.five[g])}</b></p><div class="cols">${
     w.ahead.slice(g * 5, g * 5 + 5).map((d, i) => `<div><b>${snowNum(d.snow)}</b><i style="height:${(d.snow || 0) / top * 50}%"></i><span>${g + i ? wd(d.date) : 'Today'}<br>${dom(d.date)}</span></div>`).join('')}</div></div>`).join('')}</div>`;
 }
-function past(w) {
-  return `<div class="past"><p>Last 24 hours<br><b class="num">${snow(w.last24)}</b></p><div>5 days before today <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div>Snow depth <b>${snow(w.depth)}</b></div></div>`;
+function past(id) {
+  const w = data[id], d = depthOf(id);
+  return `<div class="past"><p>Last 24 hours<br><b class="num">${snow(w.last24)}</b></p><div>5 days before today <b>${snow(Snow.sum(w.past.map(d => d.snow)))}</b></div><div><span>Snow depth<small>${d.from}</small></span> <b>${snow(d.cm)}</b></div></div>`;
 }
+const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a href="https://x.com/${r.x}" target="_blank" rel="noopener">@${r.x} on X ↗</a>` : ''}</p>`;
 
-// The favorite with the most snow ahead, drawn as a range: each peak's height is that day's snowfall.
-function hero() {
-  const have = saved.favs.filter(id => data[id] && ok(data[id].five[0]));
-  if (view() !== 'favorites' || !have.length) { $('hero').innerHTML = ''; return; }
-  const id = have.reduce((a, b) => data[b].five[0] > data[a].five[0] ? b : a), w = data[id], r = byId[id];
-  const five = w.five[0], at = new Date(w.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  $('hero').innerHTML = `<div class="wrap"><h1>${five >= 1 ? `${esc(r.name)} leads with ${snow(five)} in five days` : 'No real snow at your favorites for five days'}</h1>
-<p>Each peak is one day’s forecast snowfall at ${esc(r.name)}. Updated ${at}.</p></div><svg role="img" aria-label="Daily snowfall at ${esc(r.name)} for 15 days: ${w.ahead.map(d => wd(d.date) + ' ' + snow(d.snow)).join(', ')}"></svg>`;
-  drawRange();
-}
-function drawRange() {
-  const svg = $('hero').querySelector('svg'); if (!svg) return;
-  const id = saved.favs.filter(i => data[i] && ok(data[i].five[0])).reduce((a, b) => data[b].five[0] > data[a].five[0] ? b : a), w = data[id];
-  const W = svg.clientWidth, H = svg.clientHeight, pad = Math.max(12, (W - 1240) / 2 + 30), c = (W - 2 * pad) / 15, base = H - 46;
-  const top = Math.max(12, ...w.ahead.map(d => d.snow || 0)), small = c < 34;
-  let far = `M0 ${base}`; // a plain backdrop ridge, not data
-  for (let i = 0; i <= 24; i++) far += `L${W * i / 24} ${base - H * (.16 + .13 * Math.abs(Math.sin(i * 2.3)) + .08 * (i % 2))}`;
-  const peaks = w.ahead.map((d, i) => ({ d, i, x: pad + c * (i + .5), h: (d.snow || 0) / top * (base - 34) }));
-  svg.innerHTML = `<path d="${far}L${W} ${base}z" fill="var(--ridge)"/>` +
-    [...peaks].sort((a, b) => b.h - a.h).filter(p => p.h > 0).map(({ x, h }) => { const y = base - h, b = c * .5 + Math.min(c * .45, h * .5);
-      return `<path d="M${x - b} ${base}Q${x - b * .35} ${base - h * .42} ${x} ${y}Q${x + b * .3} ${base - h * .5} ${x + b} ${base}z" fill="var(--peak)"/><path d="M${x} ${y}Q${x + b * .3} ${base - h * .5} ${x + b} ${base}H${x + b * .12}L${x + b * .22} ${base - h * .34}L${x - b * .04} ${base - h * .62}z" fill="var(--shade)"/>`; }).join('') +
-    `<rect y="${base - 1}" width="${W}" height="${H}" fill="var(--bg)"/>` +
-    peaks.map(({ d, i, x, h }) => `${small && !(d.snow >= top * .3) ? '' : `<text x="${x}" y="${base - h - 8}" text-anchor="middle">${snowNum(d.snow)}</text>`}<text class="k" x="${x}" y="${base + 19}" text-anchor="middle">${small ? wd(d.date)[0] : i ? wd(d.date) : 'Today'}</text><text class="k" x="${x}" y="${base + 37}" text-anchor="middle">${dom(d.date)}</text>`).join('');
-}
 
 // Views
 const view = () => { const h = location.hash.slice(1); return h === 'resorts' || (h.startsWith('r-') && byId[h.slice(2)]) ? h : 'favorites'; };
 
 function favorites() {
-  const val = { five: w => w.five[0], all: w => Snow.sum(w.ahead.map(d => d.snow)), last: w => w.last24, depth: w => w.depth }[saved.sort];
-  const ids = [...saved.favs].sort((a, b) => saved.sort === 'name' || !val ? byId[a].name.localeCompare(byId[b].name)
-    : (data[b] ? val(data[b]) ?? -1 : -1) - (data[a] ? val(data[a]) ?? -1 : -1));
-  $('main').innerHTML = `<div class="bar"><h2>Your mountains</h2>
+  const val = { five: w => w.five[0], all: w => Snow.sum(w.ahead.map(d => d.snow)), last: w => w.last24 }[saved.sort];
+  const score = id => (saved.sort === 'depth' ? depthOf(id).cm : data[id] && val?.(data[id])) ?? -1;
+  const ids = [...saved.favs].sort((a, b) => saved.sort === 'name' ? byId[a].name.localeCompare(byId[b].name) : score(b) - score(a));
+  const at = Math.min(...ids.map(id => data[id]?.at).filter(ok));
+  $('main').innerHTML = `${roads()}<div class="bar"><h1>Your mountains</h1>${ok(at) ? `<span class="note">Updated ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>` : ''}
 <select id="sort" aria-label="Sort by">${[['five', 'Most snow, 5 days'], ['all', 'Most snow, 15 days'], ['last', 'Most snow, last 24 hours'], ['depth', 'Deepest snow'], ['name', 'Name']].map(([v, t]) => `<option value="${v}"${v === saved.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>
 <button class="btn" type="button" data-refresh>${loading ? 'Loading…' : 'Refresh'}</button><a class="btn go" href="#resorts">Add resort</a></div>${failure()}` +
     (ids.map(id => { const r = byId[id], w = data[id];
-      return `<article class="res"><div class="top">${star(id)}<div><h2><a href="#r-${id}">${esc(r.name)}</a></h2><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${w ? `<div class="row">${past(w)}${bars(w)}</div>` : `<p class="note">${loading ? 'Loading forecast…' : 'No forecast yet.'}</p>`}</article>`; }).join('') ||
-      '<p>No favorites yet. Open <a href="#resorts">all resorts</a> and tap a star to add one.</p>') + (ids.some(id => byId[id].traffic) ? roads() : '');
+      return `<article class="res"><div class="top">${star(id)}<div><h2><a href="#r-${id}">${esc(r.name)}</a></h2><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${w ? `<div class="row">${past(id)}${bars(w)}</div>` : `<p class="note">${loading ? 'Loading forecast…' : 'No forecast yet.'}</p>`}</article>`; }).join('') ||
+      '<p>No favorites yet. Open <a href="#resorts">all resorts</a> and tap a star to add one.</p>');
 }
 
 const plain = s => s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’'.]/g, '').toLowerCase();
@@ -146,9 +148,9 @@ function list() {
 const METRICS = { snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
 function detail(id) {
   const r = byId[id], w = data[id];
-  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p></div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
-<div class="row">${past(w)}${bars(w)}</div>
-<p class="links">${r.openSnow ? `<a class="btn" href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a class="btn" href="https://x.com/${r.x}" target="_blank" rel="noopener">Resort updates on X: @${r.x} ↗</a>` : ''}</p><section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
+  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
+<div class="row">${past(id)}${bars(w)}</div>
+<section><h2>Hour by hour</h2><div class="days">${w.ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${sky(d.code)}</small></button>`).join('')}</div>
 <div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
 <div class="scroll"><svg id="hours" role="img"></svg></div>
 <p class="note" id="hnote"></p></section>
@@ -227,7 +229,7 @@ function drawSeason(id) {
   svg.onpointerleave = e => { if (e.pointerType === 'mouse') pick(-1); };
   svg.onblur = () => pick(-1);
   svg.onkeydown = e => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n) { e.preventDefault(); pick(Math.min(s.length - 1, Math.max(0, (at < 0 ? s.length : at) + n))); } };
-  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + (real ? `Worked out from snow depth and water readings at a USDA SNOTEL sensor, not reported by the resort, and big storm days can read high. Last 24 hours and the 5-day total above are model estimates, so they can differ.${filled ? ` ${filled} day${filled > 1 ? 's' : ''} without a reading use${filled > 1 ? '' : 's'} the model.` : ''}` : 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.') + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
+  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + (real ? `Worked out from snow depth and water readings at a USDA SNOTEL sensor, not reported by the resort, and big storm days can read high. Last 24 hours and the 5 days before today, above, are model estimates, so they can differ.${filled ? ` ${filled} day${filled > 1 ? 's' : ''} without a reading use${filled > 1 ? '' : 's'} the model.` : ''}` : 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.') + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
 }
 
 function render() {
@@ -235,11 +237,10 @@ function render() {
   $('unit').textContent = saved.metric ? '°C, cm' : '°F, in';
   $('unit').setAttribute('aria-label', `Units: ${saved.metric ? 'metric' : 'U.S.'}. Switch to ${saved.metric ? 'U.S.' : 'metric'}`);
   for (const [t, name] of [['t-fav', 'favorites'], ['t-all', 'resorts']]) v === name ? $(t).setAttribute('aria-current', 'page') : $(t).removeAttribute('aria-current');
-  hero();
   if (v === 'favorites') favorites(); else if (v === 'resorts') resorts(); else detail(v.slice(2));
 }
 const wanted = () => view() === 'favorites' ? saved.favs : view() === 'resorts' ? [] : [view().slice(2)];
-function open() { day = 0; error = ''; scrollTo(0, 0); render(); load(wanted()); }
+function open() { day = 0; error = ''; scrollTo(0, 0); render(); load(wanted()); loadDepths(wanted()); }
 
 addEventListener('hashchange', () => { if (view() !== 'resorts') $('q').value = ''; open(); });
 $('q').addEventListener('input', () => { if (view() === 'resorts') list(); else location.hash = 'resorts'; });
@@ -253,7 +254,7 @@ $('main').addEventListener('click', e => {
     saved.favs = saved.favs.includes(s.star) ? saved.favs.filter(i => i !== s.star) : [...saved.favs, s.star];
     save(); v === 'resorts' ? list() : render();
     $('main').querySelector(`[data-star="${s.star}"]`)?.focus();
-  } else if ('refresh' in s) load(wanted(), true);
+  } else if ('refresh' in s) { load(wanted(), true); loadDepths(wanted(), true); }
   else if ('season' in s) { delete seasons[v.slice(2)]; loadSeason(v.slice(2)); }
   else if (s.region || s.pass) { if (s.region) region = s.region; else pass = s.pass; press(b); list(); }
   else if (s.day) { day = +s.day; press(b); drawHours(v.slice(2)); }
@@ -261,7 +262,7 @@ $('main').addEventListener('click', e => {
 });
 const press = b => { for (const o of b.parentElement.children) o.setAttribute('aria-pressed', o === b); };
 let width = innerWidth;
-addEventListener('resize', () => { if (width === innerWidth) return; width = innerWidth; drawRange(); const v = view(); if (v.startsWith('r-') && data[v.slice(2)]) { drawHours(v.slice(2)); drawSeason(v.slice(2)); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(wanted()); });
+addEventListener('resize', () => { if (width === innerWidth) return; width = innerWidth; const v = view(); if (v.startsWith('r-') && data[v.slice(2)]) { drawHours(v.slice(2)); drawSeason(v.slice(2)); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(wanted()); loadDepths(wanted()); } });
 open();
 }

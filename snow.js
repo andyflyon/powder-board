@@ -100,6 +100,20 @@ const Snow = (() => {
     return newSnow(readings, from, to);
   }
 
-  return { newSnow, measured, sum, addDays, seasonStart, parse, forecast, totals, season };
+  // Latest snow depth in cm at each resort's sensor. The middle of the last three hourly readings drops a stray spike.
+  async function depths(list) {
+    const stations = [...new Set(list.map(r => r.sensor.station))], day = new Date().toISOString().slice(0, 10);
+    const res = await fetch(SNOTEL + '?' + new URLSearchParams({ stationTriplets: stations.join(), elements: 'SNWD', duration: 'HOURLY',
+      beginDate: addDays(day, -2) + ' 00:00', endDate: addDays(day, 1) + ' 00:00' }), { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw Error('SNOTEL answered with error ' + res.status + '.');
+    const found = {};
+    for (const { stationTriplet, data } of await res.json()) {
+      const last = (data?.[0]?.values || []).filter(v => ok(v.value) && v.value >= 0).slice(-3);
+      if (last.length) found[stationTriplet] = { cm: last.map(v => v.value).sort((a, b) => a - b)[last.length >> 1] * 2.54, time: last.at(-1).date.replace(' ', 'T') };
+    }
+    return Object.fromEntries(list.filter(r => found[r.sensor.station]).map(r => [r.id, found[r.sensor.station]]));
+  }
+
+  return { newSnow, measured, depths, sum, addDays, seasonStart, parse, forecast, totals, season };
 })();
 if (typeof module !== 'undefined') module.exports = Snow;

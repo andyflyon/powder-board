@@ -135,6 +135,23 @@ const Snow = (() => {
     return rows.map((row, i) => parse(row, before[i]));
   }
 
+  // The same forecast at the base and the summit. Summit wind comes from the National Weather Service blend: over the week
+  // to 2026-12-31 its gusts came closest to two ridge stations at Mammoth (off by 17 to 19 km/h on average). At Slide
+  // Mountain above Mt. Rose every source ran high, this one by 20. Days it does not reach keep the default model.
+  async function levels(list) {
+    const spots = list.flatMap(r => r.levels.map(elev => ({ ...r, elev }))), us = lower48(spots.filter((_, i) => i % 2));
+    const wind = us.length ? get(LIVE, { ...where(us), forecast_days: 16, models: 'ncep_nbm_conus', hourly: 'wind_speed_10m,wind_gusts_10m,wind_direction_10m' }).catch(() => []) : [];
+    const rows = await forecast(spots);
+    (await wind).forEach(({ hourly: b }, i) => {
+      const at = new Map(b.time.map((t, j) => [t, j]));
+      for (const h of rows[spots.indexOf(us[i])].hours) {
+        const j = at.get(h.time), now = [b.wind_speed_10m[j], b.wind_direction_10m[j], b.wind_gusts_10m[j]];
+        if (now.every(ok)) [h.wind, h.dir, h.gust] = now;
+      }
+    });
+    return Object.fromEntries(list.map((r, i) => [r.id, { base: rows[i * 2], summit: rows[i * 2 + 1] }]));
+  }
+
   // Snow totals only, for ranking every resort at once. Open-Meteo returns slightly different
   // snowfall when no current conditions are requested, so ask for one to match forecast().
   async function totals(list) {
@@ -233,6 +250,6 @@ const Snow = (() => {
     return Object.fromEntries(list.filter(r => found[r.sensor.station]).map(r => [r.id, found[r.sensor.station]]));
   }
 
-  return { newSnow, measured, readings, resortTime, morning, since, sum, addDays, seasonStart, parse, forecast, totals, season };
+  return { newSnow, measured, readings, resortTime, morning, since, sum, addDays, seasonStart, parse, forecast, levels, totals, season };
 })();
 if (typeof module !== 'undefined') module.exports = Snow;

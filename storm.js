@@ -1,0 +1,71 @@
+// Chain controls from Caltrans and warnings from the National Weather Service. Both are free public feeds that need no key.
+const Storm = (() => {
+  // Each stretch of road, and which Caltrans control points belong to it. Seasonal pass closures beyond the resorts are left out.
+  const between = (v, a, b) => v >= a && v <= b;
+  const ROADS = {
+    80: { d: 3, route: 'I-80', name: 'I-80', part: 'Applegate to Reno', on: () => true },
+    50: { d: 3, route: 'US-50', name: 'CA50', part: 'Placerville to South Lake Tahoe', on: () => true },
+    88: { d: 10, route: 'SR-88', name: 'CA88', part: 'Jackson to Kirkwood', on: p => between(p.lon, -120.7, -120.065) },
+    '88e': { d: 10, route: 'SR-88', name: 'CA88', part: 'Carson Pass, east of Kirkwood', on: p => between(p.lon, -120.065, -119.77) },
+    '89n': { d: 3, route: 'SR-89', name: 'CA89', part: 'Truckee to Tahoe City', on: p => between(p.lat, 39.16, 39.33) },
+    '89w': { d: 3, route: 'SR-89', name: 'CA89', part: 'Tahoe City to Tahoma', on: p => between(p.lat, 39.06, 39.16) || p.lat >= 39.16 && p.lat < 39.17 },
+    '89e': { d: 3, route: 'SR-89', name: 'CA89', part: 'Emerald Bay', on: p => between(p.lat, 38.92, 39.05) },
+    '89s': { d: 3, route: 'SR-89', name: 'CA89', part: 'Luther Pass', on: p => between(p.lat, 38.78, 38.82) },
+    267: { d: 3, route: 'SR-267', name: 'CA267', part: 'Truckee to Kings Beach', on: () => true },
+    28: { d: 3, route: 'SR-28', name: 'CA28', part: 'Tahoe City to Nevada', on: () => true },
+    4: { d: 10, route: 'SR-4', name: 'CA4', part: 'Murphys to Bear Valley', on: p => between(p.lon, -120.47, -120.018) },
+    108: { d: 10, route: 'SR-108', name: 'CA108', part: 'Sonora to Pinecrest', on: p => between(p.lon, -120.4, -120.006) },
+  };
+  const ROUTES = { palisades: '80 89n', 'alpine-meadows': '80 89n', homewood: '80 89n 89w 89e', northstar: '80 267', 'sugar-bowl': '80', 'donner-ski-ranch': '80',
+    boreal: '80', 'soda-springs': '80', 'tahoe-donner': '80', heavenly: '50', 'sierra-at-tahoe': '50', kirkwood: '88 88e 89s', 'mt-rose': '80 267 28',
+    'diamond-peak': '80 267 28', 'bear-valley': '4', 'dodge-ridge': '108' };
+  const LEVEL = { 'R-0': 0, 'R-1': 1, 'R-2': 2, 'R-3': 3, RC: 4, 'ROAD CLOSED': 4 }, TRUCKS = ['MIN', 'MAX', 'TTA'];
+  // Caltrans times have no zone. They are Pacific, so compare them with Pacific clock time.
+  const pacific = () => Date.parse(new Date().toLocaleString('sv-SE', { timeZone: 'America/Los_Angeles' }).replace(' ', 'T') + 'Z');
+  const HOUR = 36e5;
+
+  async function json(url) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw Error(url + ' answered ' + res.status);
+    return res.json();
+  }
+  async function district(d) {
+    const { data } = await json(`https://cwwp2.dot.ca.gov/data/d${d}/cc/ccStatusD${String(d).padStart(2, '0')}.json?t=${Math.floor(Date.now() / 6e4)}`);
+    return data.map(({ cc }) => ({ route: cc.location.route, lat: +cc.location.latitude, lon: +cc.location.longitude, works: cc.inService === 'true', way: cc.location.direction.toLowerCase() + 'bound',
+      place: cc.location.locationName.replace(/\s*\(.*|\s+-\s.*/g, '').toLowerCase().replace(/(^|[\s./])[a-z]/g, c => c.toUpperCase()).replace(/\bRd\b/, 'Road').replace(/\bWo\b/, 'West of').replace(/\bOf\b/, 'of').replace('Ca / Nv Stateline', 'the Nevada line'),
+      status: cc.statusData.status.trim().toUpperCase(), since: `${cc.statusData.statusTimestamp.statusDate}T${cc.statusData.statusTimestamp.statusTime}`,
+      read: `${cc.recordTimestamp.recordDate}T${cc.recordTimestamp.recordTime}` }));
+  }
+  // The strictest control anywhere on a stretch. Anything missing, old or unfamiliar is "unknown", never "none".
+  function road(key, points) {
+    const r = ROADS[key], on = (points || []).filter(p => p.route === r.route && r.on(p) && p.works);
+    const read = on.map(p => p.read).sort().at(-1) || null;
+    if (!read) return { ...r, level: null, why: 'did not load' };
+    if (!(pacific() - Date.parse(read + 'Z') < HOUR)) return { ...r, level: null, read, why: 'old' };
+    const cars = on.filter(p => !TRUCKS.includes(p.status)), known = cars.filter(p => p.status in LEVEL);
+    const level = known.length ? Math.max(...known.map(p => LEVEL[p.status])) : null;
+    if (level === null || cars.length > known.length && level < 4) return { ...r, level: null, read, why: 'unclear' };
+    const at = level ? known.filter(p => LEVEL[p.status] === level) : [], ways = {};
+    for (const p of at) (ways[p.way] ??= new Set()).add(p.place);
+    return { ...r, level, read, ways: Object.entries(ways).map(([w, s]) => [w, [...s]]), since: at.map(p => p.since).sort()[0], trucks: on.some(p => p.status === 'TTA') };
+  }
+  const chains = async () => {
+    const got = await Promise.allSettled([district(3), district(10)]);
+    return { 3: got[0].value, 10: got[1].value };
+  };
+
+  // Warnings, watches and advisories at a point. A cancelled, expired or test notice is dropped, and repeats are merged.
+  async function alerts({ lat, lon }) {
+    const { features } = await json(`https://api.weather.gov/alerts/active?point=${lat},${lon}`), out = new Map();
+    for (const { properties: p } of features) {
+      if (p.status !== 'Actual' || p.messageType === 'Cancel' || !/ (Warning|Watch|Advisory)$/.test(p.event) || Date.parse(p.ends || p.expires) < Date.now()) continue;
+      const key = p.event + (p.ends || ''), old = out.get(key);
+      if (!old || p.sent > old.sent) out.set(key, { key, event: p.event, kind: p.event.split(' ').at(-1), start: p.onset, end: p.ends, sent: p.sent, backcountry: /backcountry/i.test(p.description || ''),
+        text: [p.description, p.instruction].filter(Boolean).join('\n\n').replace(/([^\n])\n(?![\n*-])/g, '$1 ') });
+    }
+    const order = ['Warning', 'Watch', 'Advisory'];
+    return [...out.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  }
+  return { ROADS, ROUTES, chains, road, alerts };
+})();
+if (typeof module !== 'undefined') module.exports = Storm;

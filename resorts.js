@@ -298,3 +298,11 @@ grandvalira`.trim().split('\n')) {
 RESORTS.find(r => r.id === 'niseko').openSnow = 'https://opensnow.com/explore/regions/niseko/snow-summary';
 RESORTS.find(r => r.id === 'mt-baldy').openSnow = 'https://opensnow.com/explore/regions/socal/snow-summary';
 if (typeof module !== 'undefined') module.exports = RESORTS;
+
+// Base and summit in feet, from the resorts' own pages for Heavenly, Northstar, Kirkwood and both sides of Palisades Tahoe, and from
+// https://en.wikipedia.org/wiki/Comparison_of_California_ski_resorts and its North American version for the others.
+for (const [id, base, summit] of [['heavenly', 6657, 10067], ['northstar', 6330, 8610], ['kirkwood', 7800, 9800], ['palisades', 6200, 9050], ['alpine-meadows', 6835, 8637],
+  ['mammoth', 7953, 11053], ['june-mountain', 7545, 10090], ['sierra-at-tahoe', 6640, 8852], ['sugar-bowl', 6883, 8383], ['mt-rose', 8260, 9700], ['diamond-peak', 6700, 8540],
+  ['bear-valley', 6600, 8500], ['dodge-ridge', 6600, 8200], ['homewood', 6223, 7881], ['boreal', 7200, 7700], ['donner-ski-ranch', 7031, 7781], ['soda-springs', 6673, 7325],
+  ['tahoe-donner', 6750, 7350], ['china-peak', 7030, 8709], ['badger-pass', 7200, 8000], ['mt-shasta', 5500, 7536], ['bear-mountain', 7104, 8805], ['snow-summit', 6965, 8174],
+  ['snow-valley', 6800, 7841], ['mountain-high', 6600, 8200], ['mt-baldy', 6500, 8600]]) RESORTS.find(r => r.id === id).levels = [base, summit].map(ft => Math.round(ft * .3048));

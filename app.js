@@ -11,7 +11,9 @@ saved.favs = saved.favs.filter(id => byId[id]);
 if (!['snow', 'weather', 'history', 'cams'].includes(saved.tab)) saved.tab = 'snow';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 
-const data = {}, seasons = {}, depths = {};
+const data = {}, seasons = {}, depths = {}, heights = {}, alerts = {}, FIVE_MIN = 3e5;
+let chains = null, chainsAt = 0;
+const opened = new Set();
 let ranks = null, ranksAt = 0, ranking = null, error = '', loading = false;
 let region = 'All', pass = 'All', day = 0, metric = 'all';
 
@@ -62,6 +64,28 @@ async function loadDepths(ids, force) {
   const v = view(), box = $('main').querySelector('.past');
   if (v === 'favorites') render(); else if (box && need.includes(v.slice(2))) box.outerHTML = past(v.slice(2));
 }
+// Base and summit are only fetched where the weather summary shows.
+async function loadHeights(ids, force) {
+  if (view() === 'favorites' && saved.tab !== 'weather') return;
+  const need = ids.filter(id => byId[id].levels && (force || !heights[id] || Date.now() - heights[id].at > HALF_HOUR));
+  if (!need.length) return;
+  for (const id of need) heights[id] = { ...heights[id], at: Date.now(), failed: false };
+  try { const got = await Snow.levels(need.map(id => byId[id])); for (const id of need) heights[id] = { ...got[id], at: Date.now() }; }
+  catch { for (const id of need) heights[id] = { ...heights[id], failed: true }; }
+  for (const b of $('main').querySelectorAll('[data-weather]')) drawHours(b);
+}
+// Roads and warnings change fast in a storm, so they refresh every five minutes while the page is open.
+async function loadStorm(ids, force) {
+  if (view() === 'resorts') return;
+  const old = at => force || Date.now() - at > FIVE_MIN - 5e3, us = ids.filter(id => byId[id].region.startsWith('U.S.') && old(alerts[id]?.at || 0)), jobs = [];
+  if ((view() === 'favorites' || byId[ids[0]]?.traffic) && old(chainsAt)) {
+    chainsAt = Date.now();
+    jobs.push(Storm.chains().then(c => { chains = { 3: c[3] || chains?.[3], 10: c[10] || chains?.[10] }; }));
+  }
+  for (const id of us) { alerts[id] = { ...alerts[id], at: Date.now() };
+    jobs.push(Storm.alerts(byId[id]).then(list => alerts[id] = { at: Date.now(), list }, () => alerts[id] = { at: Date.now(), failed: true })); }
+  await Promise.all(jobs); drawStorm();
+}
 // What to show for a resort: a recent sensor reading, else the model, else nothing we would trust.
 function depthOf(id) {
   const w = data[id], d = depths[id];
@@ -100,7 +124,42 @@ const meta = r => `${esc(r.area)}, ${elev(r.elev)}${r.pass ? ', ' + r.pass + ' P
 const nowLine = w => `${temp(w.current.temperature_2m)} ${sky(w.current.weather_code)}, wind ${wind(w.current.wind_speed_10m)} ${U().wind}`;
 const failure = () => error ? `<div class="err" role="alert">${esc(error)} <button class="btn" type="button" data-refresh>Try again</button></div>` : '';
 
-const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="links conditions">Road conditions: ${ROADS.map(([n, name]) => `<a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${n}" target="_blank" rel="noopener">${name} ↗</a>`).join('')}<a href="${esc(QUICKMAP)}" target="_blank" rel="noopener">QuickMap ↗</a></p><div class="roads">${TRAFFIC.map(([x, name, what]) =>
+const LEVELS = ['None', 'R1', 'R2', 'R3', 'Closed'];
+const RULES = { 1: 'R1: chains needed, unless a car or light truck has snow tires on at least two drive wheels. Carry chains anyway.', 2: 'R2: chains needed, unless you have 4WD or AWD with snow tires on all four wheels. Carry chains anyway.', 3: 'R3: every vehicle needs chains, with no exceptions.' };
+const routesFor = ids => Object.keys(Storm.ROADS).filter(k => ids.some(id => Storm.ROUTES[id]?.split(' ').includes(k)));
+// Roads in map order: the two big ones first, then the rest.
+const ORDER = ['80', '50', '88', '88e', '89n', '89w', '89e', '89s', '267', '28', '4', '108'];
+const badge = x => `<b class="lvl l${x.level ?? 'x'}">${x.level === null ? 'Unknown' : LEVELS[x.level]}</b>`;
+const stamp = t => `${date(t.slice(0, 10), { weekday: 'short' })} ${clock(t)}`;
+function chainBox(ids) {
+  if (!chains) return '<p class="note">Loading chain controls…</p>';
+  const keys = new Set([...(view() === 'favorites' ? ['80', '50', '88'] : []), ...routesFor(ids)]);
+  const list = ORDER.filter(k => keys.has(k)).map(k => Storm.road(k, chains[Storm.ROADS[k].d])), read = list.map(x => x.read).filter(Boolean).sort()[0];
+  const say = x => x.level === null ? { old: `The last Caltrans reading, ${x.read && stamp(x.read)}, is too old to trust.`, unclear: 'Caltrans lists something we can’t read.' }[x.why] || 'Caltrans data did not load.'
+    : x.level === 4 ? 'Closed ' + x.ways.map(([w, at]) => `${w} at ${at.map(esc).join(' and ')}`).join(', ') + '.' : x.level ? `Strictest level on this stretch.` : 'No controls listed.';
+  return `<div class="chains">${list.map(x => `<div><p><b>${x.name}</b> ${badge(x)}</p><p class="note">${x.part}. ${say(x)}${x.trucks ? ' Trucks with trailers are being turned around.' : ''}</p></div>`).join('')}</div>
+<p class="note">${[1, 2, 3].filter(n => list.some(x => x.level === n)).map(n => RULES[n]).join(' ')} ${read ? `Caltrans, read ${stamp(read)} Pacific. Closures can be partial or lift quickly.` : ''}${list.some(x => x.level === null) ? ' Unknown does not mean clear.' : ''} Check the road conditions links above before you drive.${ids.some(id => id === 'mt-rose' || id === 'diamond-peak') ? ' Nevada roads, including Mt. Rose Highway, are not covered: see <a href="https://www.nvroads.com/" target="_blank" rel="noopener">nvroads.com</a>.' : ''}</p>`;
+}
+const chainLine = id => { const keys = ORDER.filter(k => Storm.ROUTES[id]?.split(' ').includes(k));
+  return keys.length && chains ? 'Chain controls: ' + keys.map(k => { const x = Storm.road(k, chains[Storm.ROADS[k].d]); return `<span>${x.name}${/^(88e|89[wes])$/.test(k) ? ' ' + x.part.split(',')[0] : ''} ${badge(x)}</span>`; }).join(' ') : ''; };
+// Warnings and watches are shown for every favorite together. Advisories are only on the resort's own page.
+function warnBox(ids) {
+  const us = ids.filter(id => byId[id].region.startsWith('U.S.')), all = new Map(), home = view() === 'favorites';
+  for (const id of us) for (const a of alerts[id]?.list || []) if (!home || a.kind !== 'Advisory') { if (!all.has(a.key)) all.set(a.key, { ...a, at: [] }); all.get(a.key).at.push(id); }
+  const failed = us.filter(id => alerts[id]?.failed), names = l => l.map(id => esc(byId[id].name)).join(', ');
+  const spot = id => `https://forecast.weather.gov/MapClick.php?lat=${byId[id].lat}&amp;lon=${byId[id].lon}`;
+  const rank = ['Warning', 'Watch', 'Advisory'], rows = [...all.values()].sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind) || b.at.length - a.at.length);
+  return rows.map(a => `<details class="warn ${a.kind === 'Warning' ? 'hot' : ''}" data-warn="${esc(a.key)}"${opened.has(a.key) ? ' open' : ''}><summary><b>${esc(a.event)}</b>${a.backcountry ? ' for the backcountry,' : ''} ${a.start && Date.parse(a.start) > Date.now() ? `from ${stamp(a.start)} ` : ''}${a.end ? `until ${stamp(a.end)}` : `issued ${stamp(a.sent)}`}${home ? `<span>${names(a.at)}</span>` : ''}</summary><p class="full">${esc(a.text)}</p><p><a href="${spot(a.at[0])}" target="_blank" rel="noopener">National Weather Service forecast ↗</a></p></details>`).join('') +
+    (failed.length ? `<p class="note">National Weather Service warnings did not load for ${names(failed)}. Check <a href="https://www.weather.gov/" target="_blank" rel="noopener">weather.gov</a>.</p>` : '') +
+    (!home && us.length && alerts[us[0]]?.list && !rows.length ? '<p class="note">No National Weather Service warnings here right now.</p>' : '');
+}
+function drawStorm() {
+  const ids = wanted();
+  for (const b of $('main').querySelectorAll('[data-storm]')) b.innerHTML = b.dataset.storm === 'warn' ? warnBox(ids) : chainBox(ids);
+  for (const b of $('main').querySelectorAll('[data-chain]')) b.innerHTML = chainLine(b.dataset.chain);
+}
+
+const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="links conditions">Road conditions: ${ROADS.map(([n, name]) => `<a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${n}" target="_blank" rel="noopener">${name} ↗</a>`).join('')}<a href="${esc(QUICKMAP)}" target="_blank" rel="noopener">QuickMap ↗</a></p><h3>Chain controls</h3><div data-storm="chains"></div><div class="roads">${TRAFFIC.map(([x, name, what]) =>
   `<p><a href="https://x.com/${x}" target="_blank" rel="noopener">${name} ↗</a><br><span class="note">${what}</span></p>`).join('')}</div></section>`;
 
 function bars(w) {
@@ -115,7 +174,7 @@ function past(id) {
 }
 const links = r => `<p class="links">${[['openSnow', 'OpenSnow'], ['x', 'X'], ['report', 'Snow report'], ['lifts', 'Lifts'], ['cams', 'Cams'], ['parking', 'Parking']]
   // Cams are listed here only beside the resort's other pages. Every resort has them under Cams.
-  .filter(([k]) => r[k] && (k !== 'cams' || r.report)).map(([k, t]) => `<a href="${k === 'x' ? 'https://x.com/' + r.x : r[k]}"${k === 'x' ? ` aria-label="${esc(r.name)} on X"` : ''} target="_blank" rel="noopener">${t} ↗</a>`).join('')}</p>`;
+  .filter(([k]) => r[k] && (k !== 'cams' || r.report)).map(([k, t]) => `<a href="${k === 'x' ? 'https://x.com/' + r.x : r[k]}"${k === 'x' ? ` aria-label="${esc(r.name)} on X"` : ''} target="_blank" rel="noopener">${t} ↗</a>`).join('')}</p>${Storm.ROUTES[r.id] ? `<p class="chainline" data-chain="${r.id}"></p>` : ''}`;
 
 const TABS = { snow: 'Snowfall', weather: 'Weather', history: 'History', cams: 'Cams' };
 const METRICS = { all: 'Summary', snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
@@ -145,14 +204,14 @@ function favorites() {
   const score = id => (saved.sort === 'depth' ? depthOf(id).cm : data[id] && val?.(data[id], id)) ?? -1;
   const ids = [...saved.favs].sort((a, b) => saved.sort === 'name' ? byId[a].name.localeCompare(byId[b].name) : score(b) - score(a));
   const at = Math.min(...ids.map(id => data[id]?.at).filter(ok));
-  $('main').innerHTML = `${roads()}<div class="bar"><h1>Your mountains</h1>${ok(at) ? `<span class="note">Updated ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>` : ''}
+  $('main').innerHTML = `<div data-storm="warn"></div>${roads()}<div class="bar"><h1>Your mountains</h1>${ok(at) ? `<span class="note">Updated ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>` : ''}
 ${tab === 'cams' ? '' : `<select id="sort" aria-label="Sort by">${[['five', 'Most snow, 5 days'], ['all', 'Most snow, 15 days'], ['last', 'Most snow, 24 hours to 6 AM'], ['depth', 'Deepest snow'], ['name', 'Name']].map(([v, t]) => `<option value="${v}"${v === saved.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>`}
 <button class="btn" type="button" data-refresh>${loading ? 'Loading…' : 'Refresh'}</button><a class="btn go" href="#resorts">Add resort</a></div>
 <div class="tabs" role="group" aria-label="Show">${Object.entries(TABS).map(([k, t]) => `<button type="button" data-tab="${k}" aria-pressed="${k === tab}">${t}</button>`).join('')}</div>${failure()}` +
     (ids.map(id => { const r = byId[id], w = data[id];
       return `<article class="res"><div class="top">${star(id)}<div><h2><a href="#r-${id}">${esc(r.name)}</a></h2><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${tab === 'cams' ? cams(r) : w ? body(id) : `<p class="note">${loading ? 'Loading forecast…' : 'No forecast yet.'}</p>`}</article>`; }).join('') ||
       '<p>No favorites yet. Open <a href="#resorts">all resorts</a> and tap a star to add one.</p>');
-  draw();
+  draw(); drawStorm();
   if (tab === 'history') ids.forEach(loadSeason);
 }
 
@@ -176,36 +235,48 @@ function list() {
 
 function detail(id) {
   const r = byId[id], w = data[id];
-  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div>${failure()}` + (w ? `
+  $('main').innerHTML = `<div class="top">${star(id)}<div><h1 style="font-size:clamp(32px,5vw,48px)">${esc(r.name)}</h1><p class="meta">${meta(r)}</p>${links(r)}</div>${w ? `<p class="now">${nowLine(w)}</p>` : ''}</div><div data-storm="warn"></div>${failure()}` + (w ? `
 <div class="row">${past(id)}${bars(w)}</div>
 <section><h2>Hour by hour</h2>${weather(id)}</section>
 <section><h2>Season so far</h2>${history(id)}</section>` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`) +
     // These need no forecast, so they stay when it is slow or fails.
     `<section><h2>Cams</h2>${cams(r)}</section>${r.traffic ? roads() : ''}`;
+  drawStorm();
   if (w) { draw(); loadSeason(id); }
 }
 // Everything about one day together: its range or total for each measure, then a table with a column for each hour.
-function summary(w, d, hs) {
+// The chosen day at the base, the middle and the summit.
+function heightTable(id, d) {
+  const { levels, elev: mid } = byId[id], got = heights[id];
+  if (!levels) return '';
+  if (!got?.base) return `<p class="note tall">${got?.failed ? 'The base and summit forecast did not load. Use Refresh on the home page, or reload, to try again.' : 'Loading base and summit…'}</p>`;
+  const row = (name, m, w) => { const x = w.ahead.find(a => a.date === d.date), hs = w.hours.filter(h => h.time.slice(0, 10) === d.date), top = k => { const v = hs.map(h => h[k]).filter(ok); return v.length ? Math.max(...v) : null; };
+    const cold = hs.map(h => h.feels).filter(ok);
+    return x ? `<tr><th scope="row">${name} <small>${elev(m)}</small></th><td>${temp(x.hi)} <small>${temp(x.lo)}</small></td><td>${temp(cold.length ? Math.min(...cold) : null)}</td><td>${snow(x.snow)}</td><td>${wind(top('wind'))}</td><td>${wind(top('gust'))}</td></tr>` : ''; };
+  return `<div class="tall"><table><thead><tr><th scope="col">Mountain</th><th scope="col">High, low</th><th scope="col">Feels, coldest</th><th scope="col">Snow</th><th scope="col">Wind, ${U().wind}</th><th scope="col">Gusts, ${U().wind}</th></tr></thead><tbody>${row('Summit', levels[1], got.summit)}${row('Middle', mid, data[id])}${row('Base', levels[0], got.base)}</tbody></table><p class="note">Strong summit wind can close upper lifts. These are forecasts, and summit gusts can be off by ${saved.metric ? '20 to 30 km/h' : '10 to 20 mph'}.</p></div>`;
+}
+function summary(w, d, hs, id) {
   const all = k => hs.map(h => h[k]).filter(ok), most = k => all(k).length ? Math.max(...all(k)) : null, least = k => all(k).length ? Math.min(...all(k)) : null;
   const mean = k => all(k).length ? Snow.sum(all(k)) / all(k).length : null, pct = v => ok(v) ? Math.round(v) + '%' : '–', u = ` ${U().wind}`;
   const windiest = hs.find(h => ok(h.wind) && h.wind === most('wind'));
   const facts = [['High and low', `${temp(d.hi)} <small>${temp(d.lo)}</small>`, outlook(d)], ['Feels like', `${temp(most('feels'))} <small>${temp(least('feels'))}</small>`, 'warmest and coldest'],
     ['Snow', snow(d.snow), 'all day'], ['Wind', `${wind(most('wind'))}<small>${u}</small>`, `${windiest ? 'strongest, from ' + compass(windiest.dir) + ', ' : ''}gusts to ${wind(most('gust'))}`],
     ['Chance of precip', pct(most('chance')), 'at its highest'], ['Cloud', pct(mean('cloud')), 'average'], ['Humidity', pct(mean('humid')), 'average']];
+  const peak = heights[id]?.summit && new Map(heights[id].summit.hours.map(h => [h.time, h.gust]));
   const heavy = Math.max(2.54, most('snow') || 0);
   const rows = [['Temperature', h => temp(h.temp)], ['Feels like', h => temp(h.feels)],
     [`Snow, ${U().snow.trim() === '″' ? 'in' : 'cm'}`, h => snowNum(h.snow), h => h.snow > 0 ? ` style="background:color-mix(in srgb,var(--snow) ${Math.round(8 + h.snow / heavy * 37)}%,transparent)"` : ''],
-    ['Chance, %', h => ok(h.chance) ? Math.round(h.chance) : '–'], [`Wind, ${U().wind}`, h => `${wind(h.wind)}<small>${compass(h.dir)}</small>`], [`Gusts, ${U().wind}`, h => wind(h.gust)],
+    ['Chance, %', h => ok(h.chance) ? Math.round(h.chance) : '–'], [`Wind, ${U().wind}`, h => `${wind(h.wind)}<small>${compass(h.dir)}</small>`], [`Gusts, ${U().wind}`, h => wind(h.gust)], ...(peak ? [[`Summit gusts`, h => wind(peak.get(h.time))]] : []),
     ['Cloud, %', h => ok(h.cloud) ? Math.round(h.cloud) : '–'], ['Humidity, %', h => ok(h.humid) ? Math.round(h.humid) : '–']];
-  return [`<dl class="sum">${facts.map(([t, v, n]) => `<div><dt>${t}</dt><dd><b class="num">${v}</b>${n}</dd></div>`).join('')}</dl>`,
+  return [`<dl class="sum">${facts.map(([t, v, n]) => `<div><dt>${t}</dt><dd><b class="num">${v}</b>${n}</dd></div>`).join('')}</dl>${heightTable(id, d)}`,
     `<table><thead><tr><th scope="col">Hour</th>${hs.map(h => `<th scope="col">${hour(h.time)}</th>`).join('')}</tr></thead><tbody>${rows.map(([t, f, style]) => `<tr><th scope="row">${t}</th>${hs.map(h => `<td${style?.(h) || ''}>${f(h)}</td>`).join('')}</tr>`).join('')}</tbody></table>`];
 }
 function drawHours(box) {
   const w = data[box.dataset.weather], d = w.ahead[day], hs = w.hours.filter(h => h.time.slice(0, 10) === d.date), area = box.querySelector('.scroll');
   const when = `${date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}.`, where = `Resort time${w.tz ? ' (' + w.tz + ')' : ''}. Sunrise ${clock(d.rise)}, sunset ${clock(d.set)}.`;
-  box.querySelector('.sum')?.remove();
+  box.querySelectorAll('.sum, .tall').forEach(e => e.remove());
   if (metric === 'all') {
-    const [facts, table] = summary(w, d, hs), left = area.scrollLeft;
+    const [facts, table] = summary(w, d, hs, box.dataset.weather), left = area.scrollLeft;
     area.insertAdjacentHTML('beforebegin', facts);
     area.innerHTML = table; area.scrollLeft = left;
     area.tabIndex = 0; area.setAttribute('role', 'region'); area.setAttribute('aria-label', `Hour by hour, ${when}`);
@@ -296,7 +367,8 @@ function render() {
   if (v === 'favorites') favorites(); else if (v === 'resorts') resorts(); else detail(v.slice(2));
 }
 const wanted = () => view() === 'favorites' ? saved.favs : view() === 'resorts' ? [] : [view().slice(2)];
-function open() { day = 0; error = ''; scrollTo(0, 0); render(); load(wanted()); loadDepths(wanted()); }
+const more = force => { loadHeights(wanted(), force); loadStorm(wanted(), force); };
+function open() { day = 0; error = ''; scrollTo(0, 0); render(); load(wanted()); loadDepths(wanted()); more(); }
 
 addEventListener('hashchange', () => { if (view() !== 'resorts') $('q').value = ''; open(); });
 $('q').addEventListener('input', () => { if (view() === 'resorts') list(); else location.hash = 'resorts'; });
@@ -310,9 +382,9 @@ $('main').addEventListener('click', e => {
     saved.favs = saved.favs.includes(s.star) ? saved.favs.filter(i => i !== s.star) : [...saved.favs, s.star];
     save(); v === 'resorts' ? list() : render();
     $('main').querySelector(`[data-star="${s.star}"]`)?.focus();
-  } else if ('refresh' in s) { load(wanted(), true); loadDepths(wanted(), true); }
+  } else if ('refresh' in s) { load(wanted(), true); loadDepths(wanted(), true); more(true); }
   else if ('season' in s) { const { hist } = b.closest('[data-hist]').dataset; delete seasons[hist]; loadSeason(hist); }
-  else if (s.tab) { saved.tab = s.tab; save(); render(); $('main').querySelector(`[data-tab="${s.tab}"]`).focus(); }
+  else if (s.tab) { saved.tab = s.tab; save(); render(); loadHeights(wanted()); $('main').querySelector(`[data-tab="${s.tab}"]`).focus(); }
   else if (s.region || s.pass) { if (s.region) region = s.region; else pass = s.pass; press(b); list(); }
   // One tap changes every mountain on the page, so the same day and measure can be compared.
   else if (s.day || s.metric) {
@@ -326,8 +398,10 @@ let width = innerWidth;
 addEventListener('resize', () => { if (width === innerWidth) return; width = innerWidth; draw(); });
 const freshCams = () => { if (!document.hidden) for (const i of $('main').querySelectorAll('[data-cam]')) { i.src = camUrl(ROAD_CAMS[i.dataset.cam]); i.parentElement.href = i.src; } };
 setInterval(freshCams, 6e4);
+setInterval(() => { if (!document.hidden) { drawStorm(); loadStorm(wanted()); } }, 6e4);
+$('main').addEventListener('toggle', e => { const k = e.target.dataset?.warn; if (k) e.target.open ? opened.add(k) : opened.delete(k); }, true);
 $('main').addEventListener('error', e => { if (e.target.dataset?.cam) e.target.closest('figure').classList.add('off'); }, true);
 $('main').addEventListener('load', e => { if (e.target.dataset?.cam) e.target.closest('figure').classList.remove('off'); }, true);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { freshCams(); load(wanted()); loadDepths(wanted()); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { freshCams(); load(wanted()); loadDepths(wanted()); more(); } });
 open();
 }

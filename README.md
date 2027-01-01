@@ -7,6 +7,7 @@ Open `index.html` in a browser. There is nothing to install or build, and it nee
 - `index.html`: page and styles
 - `resorts.js`: resort list, its snow sensors and OpenSnow links. Add a line to the first list to add a resort; the other two are optional.
 - `cams.js`: links to resort webcam pages, and Caltrans road cameras
+- `storm.js`: Caltrans chain controls and National Weather Service warnings
 - `snow.js`: Open-Meteo and SNOTEL requests and snowfall totals
 - `app.js`: views, charts, favorites and units
 - `links.js`: X accounts, resort pages and road links

@@ -78,6 +78,15 @@ test('the page', { skip: !playwright && 'Playwright is not installed' }, async t
     await shows(card(page, 'Kirkwood'), 'Mountain cams on the resort’s site');
   });
 
+  await visit('home opens on Snowfall, whatever tab was used last', { saved: { favs: ['kirkwood'], tab: 'weather' } }, async page => {
+    const open = page.locator('.tabs [aria-pressed=true]');
+    await shows(open, 'Snowfall');
+    await page.locator('.tabs button', { hasText: 'Cams' }).click();
+    await shows(open, 'Cams');
+    await page.reload();
+    await shows(open, 'Snowfall');
+  });
+
   await visit('search finds a resort, and its star is remembered', {}, async page => {
     await page.locator('#q').fill('palisades');
     const row = page.locator('.li:not(.head)', { hasText: 'Palisades Tahoe' });

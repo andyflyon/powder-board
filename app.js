@@ -163,7 +163,7 @@ function drawStorm() {
   for (const b of $('main').querySelectorAll('[data-chain]')) b.innerHTML = chainLine(b.dataset.chain);
 }
 
-const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="links conditions">Road conditions: ${ROADS.map(([n, name]) => `<a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${n}" target="_blank" rel="noopener">${name} ↗</a>`).join('')}<a href="${esc(QUICKMAP)}" target="_blank" rel="noopener">QuickMap ↗</a></p><h3>Chain controls</h3><div data-storm="chains"></div><div class="roads">${TRAFFIC.map(([x, name, what]) =>
+const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="links conditions">Road conditions: ${ROADS.map(([n, name]) => `<a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${n}" target="_blank" rel="noopener">${name} ↗</a>`).join('')}<a href="${esc(QUICKMAP)}" target="_blank" rel="noopener">QuickMap ↗</a><a href="${CAMERA_MAP}" target="_blank" rel="noopener">Camera map ↗</a></p><h3>Chain controls</h3><div data-storm="chains"></div><div class="roads">${TRAFFIC.map(([x, name, what]) =>
   `<p><a href="https://x.com/${x}" target="_blank" rel="noopener">${name} ↗</a><br><span class="note">${what}</span></p>`).join('')}</div></section>`;
 
 function bars(w) {

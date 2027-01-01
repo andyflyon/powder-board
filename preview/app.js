@@ -12,7 +12,7 @@ if (!['snow', 'weather', 'history', 'cams'].includes(saved.tab)) saved.tab = 'sn
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 
 const data = {}, seasons = {}, depths = {}, heights = {}, alerts = {}, FIVE_MIN = 3e5;
-let chains = null, chainsAt = 0;
+let chains = null, chainsAt = 0, closed = null, closedAt = 0;
 const opened = new Set();
 let ranks = null, ranksAt = 0, ranking = null, error = '', loading = false;
 let region = 'All', pass = 'All', day = 0, metric = 'all';
@@ -85,6 +85,8 @@ async function loadStorm(ids, force) {
   for (const id of us) { alerts[id] = { ...alerts[id], at: Date.now() };
     jobs.push(Storm.alerts(byId[id]).then(list => alerts[id] = { at: Date.now(), list }, () => alerts[id] = { at: Date.now(), failed: true })); }
   await Promise.all(jobs); drawStorm();
+  // The closure list is large, so it comes last and only every half hour.
+  if (chainsAt && (force || Date.now() - closedAt > 18e5)) { closedAt = Date.now(); closed = await Storm.closures(); drawStorm(); }
 }
 // What to show for a resort: a recent sensor reading, else the model, else nothing we would trust.
 function depthOf(id) {
@@ -124,24 +126,26 @@ const meta = r => `${esc(r.area)}, ${elev(r.elev)}${r.pass ? ', ' + r.pass + ' P
 const nowLine = w => `${temp(w.current.temperature_2m)} ${sky(w.current.weather_code)}, wind ${wind(w.current.wind_speed_10m)} ${U().wind}`;
 const failure = () => error ? `<div class="err" role="alert">${esc(error)} <button class="btn" type="button" data-refresh>Try again</button></div>` : '';
 
-const LEVELS = ['None', 'R1', 'R2', 'R3', 'Closed'];
+const LEVELS = ['None listed', 'R1', 'R2', 'R3', 'Closed'];
 const RULES = { 1: 'R1: chains needed, unless a car or light truck has snow tires on at least two drive wheels. Carry chains anyway.', 2: 'R2: chains needed, unless you have 4WD or AWD with snow tires on all four wheels. Carry chains anyway.', 3: 'R3: every vehicle needs chains, with no exceptions.' };
 const routesFor = ids => Object.keys(Storm.ROADS).filter(k => ids.some(id => Storm.ROUTES[id]?.split(' ').includes(k)));
 // Roads in map order: the two big ones first, then the rest.
 const ORDER = ['80', '50', '88', '88e', '89n', '89w', '89e', '89s', '267', '28', '4', '108'];
 const badge = x => `<b class="lvl l${x.level ?? 'x'}">${x.level === null ? 'Unknown' : LEVELS[x.level]}</b>`;
 const stamp = t => `${date(t.slice(0, 10), { weekday: 'short' })} ${clock(t)}`;
+const roadNow = k => { const { d } = Storm.ROADS[k]; return Storm.road(k, chains[d], closed?.[d]); };
 function chainBox(ids) {
   if (!chains) return '<p class="note">Loading chain controls…</p>';
   const keys = new Set([...(view() === 'favorites' ? ['80', '50', '88'] : []), ...routesFor(ids)]);
-  const list = ORDER.filter(k => keys.has(k)).map(k => Storm.road(k, chains[Storm.ROADS[k].d])), read = list.map(x => x.read).filter(Boolean).sort()[0];
+  const list = ORDER.filter(k => keys.has(k)).map(k => ({ ...roadNow(k), n: parseInt(k) })), read = list.map(x => x.read).filter(Boolean).sort()[0];
   const say = x => x.level === null ? { old: `The last Caltrans reading, ${x.read && stamp(x.read)}, is too old to trust.`, unclear: 'Caltrans lists something we can’t read.' }[x.why] || 'Caltrans data did not load.'
-    : x.level === 4 ? 'Closed ' + x.ways.map(([w, at]) => `${w} at ${at.map(esc).join(' and ')}`).join(', ') + '.' : x.level ? `Strictest level on this stretch.` : 'No controls listed.';
-  return `<div class="chains">${list.map(x => `<div><p><b>${x.name}</b> ${badge(x)}</p><p class="note">${x.part}. ${say(x)}${x.trucks ? ' Trucks with trailers are being turned around.' : ''}</p></div>`).join('')}</div>
-<p class="note">${[1, 2, 3].filter(n => list.some(x => x.level === n)).map(n => RULES[n]).join(' ')} ${read ? `Caltrans, read ${stamp(read)} Pacific. Closures can be partial or lift quickly.` : ''}${list.some(x => x.level === null) ? ' Unknown does not mean clear.' : ''} Check the road conditions links above before you drive.${ids.some(id => id === 'mt-rose' || id === 'diamond-peak') ? ' Nevada roads, including Mt. Rose Highway, are not covered: see <a href="https://www.nvroads.com/" target="_blank" rel="noopener">nvroads.com</a>.' : ''}</p>`;
+    : x.level === 4 ? 'Closed ' + x.ways.map(([w, at]) => `${w} at ${at.map(esc).join(' and ')}`).join(', ') + '.' : x.level ? 'Strictest level listed.' : 'No chain controls or closures listed.';
+  return `<p class="full"><b>A closed road can be missing here.</b> Caltrans’s data can leave out closures, such as after a crash. Tap a road to check its current conditions before you drive.</p>
+<div class="chains">${list.map(x => `<div><p><a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${x.n}" target="_blank" rel="noopener"><b>${x.name}</b> ↗</a> ${badge(x)}</p><p class="note">${x.part}. ${say(x)}${x.trucks ? ' Trucks with trailers are being turned around.' : ''}</p></div>`).join('')}</div>
+<p class="note">${[1, 2, 3].filter(n => list.some(x => x.level === n)).map(n => RULES[n]).join(' ')} ${read ? `Caltrans, read ${stamp(read)} Pacific. Closures can be partial or lift quickly.` : ''}${list.some(x => x.level === null) ? ' Unknown does not mean clear.' : ''}${closed && list.some(x => !closed[x.d]) ? ' Caltrans’s list of closed highways did not load, so more closures than usual may be missing.' : ''}${ids.some(id => id === 'mt-rose' || id === 'diamond-peak') ? ' Nevada roads, including Mt. Rose Highway, are not covered: see <a href="https://www.nvroads.com/" target="_blank" rel="noopener">nvroads.com</a>.' : ''}</p>`;
 }
 const chainLine = id => { const keys = ORDER.filter(k => Storm.ROUTES[id]?.split(' ').includes(k));
-  return keys.length && chains ? 'Chain controls: ' + keys.map(k => { const x = Storm.road(k, chains[Storm.ROADS[k].d]); return `<span>${x.name}${/^(88e|89[wes])$/.test(k) ? ' ' + x.part.split(',')[0] : ''} ${badge(x)}</span>`; }).join(' ') : ''; };
+  return keys.length && chains ? 'Chain controls: ' + keys.map(k => { const x = roadNow(k); return `<span>${x.name}${/^(88e|89[wes])$/.test(k) ? ' ' + x.part.split(',')[0] : ''} ${badge(x)}</span>`; }).join(' ') + '<span class="note">A closure can be missing.</span>' : ''; };
 // Warnings and watches are shown for every favorite together. Advisories are only on the resort's own page.
 function warnBox(ids) {
   const us = ids.filter(id => byId[id].region.startsWith('U.S.')), all = new Map(), home = view() === 'favorites';

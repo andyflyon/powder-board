@@ -13,7 +13,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } c
 
 const data = {}, seasons = {}, depths = {};
 let ranks = null, ranksAt = 0, ranking = null, error = '', loading = false;
-let region = 'All', pass = 'All', day = 0, metric = 'snow';
+let region = 'All', pass = 'All', day = 0, metric = 'all';
 
 // Units
 const U = () => saved.metric ? { snow: ' cm', wind: 'km/h', temp: '°C' } : { snow: '″', wind: 'mph', temp: '°F' };
@@ -116,10 +116,10 @@ function past(id) {
 const links = r => `<p class="links">${r.openSnow ? `<a href="${r.openSnow}" target="_blank" rel="noopener">See it on OpenSnow ↗</a>` : ''}${r.x ? `<a href="https://x.com/${r.x}" target="_blank" rel="noopener">@${r.x} on X ↗</a>` : ''}</p>`;
 
 const TABS = { snow: 'Snowfall', weather: 'Weather', history: 'History', cams: 'Cams' };
-const METRICS = { snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
+const METRICS = { all: 'Summary', snow: 'Snow', temp: 'Temperature', feels: 'Feels like', wind: 'Wind', chance: 'Chance of precip', cloud: 'Cloud', humid: 'Humidity' };
 const weather = id => `<div data-weather="${id}"><div class="days">${data[id].ahead.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i === day}">${i ? wd(d.date) + ' ' + dom(d.date) : 'Today'}<b>${temp(d.hi)} <small>${temp(d.lo)}</small></b><em>${snow(d.snow)}</em><small>${outlook(d)}</small></button>`).join('')}</div>
 <div class="chips" role="group" aria-label="Measure">${Object.entries(METRICS).map(([k, t]) => `<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${t}</button>`).join('')}</div>
-<div class="scroll"><svg class="hours" role="img"></svg></div><p class="note hnote"></p></div>`;
+<div class="scroll"></div><p class="note hnote"></p></div>`;
 const history = id => `<div class="hist" data-hist="${id}"><p class="note">Loading season…</p></div>`;
 // The minute in the address makes the browser fetch a new picture instead of reusing an old one.
 const camUrl = ([district, name]) => `https://cwwp2.dot.ca.gov/data/d${district}/cctv/image/${name}/${name}.jpg?t=${Math.floor(Date.now() / 6e4)}`;
@@ -181,8 +181,37 @@ function detail(id) {
 <section><h2>Cams</h2>${cams(r)}</section>${r.traffic ? roads() : ''}` : `<p class="note">${loading ? 'Loading forecast…' : ''}</p>`);
   if (w) { draw(); loadSeason(id); }
 }
+// Everything about one day together: its range or total for each measure, then a table with a column for each hour.
+function summary(w, d, hs) {
+  const all = k => hs.map(h => h[k]).filter(ok), most = k => all(k).length ? Math.max(...all(k)) : null, least = k => all(k).length ? Math.min(...all(k)) : null;
+  const mean = k => all(k).length ? Snow.sum(all(k)) / all(k).length : null, pct = v => ok(v) ? Math.round(v) + '%' : '–', u = ` ${U().wind}`;
+  const windiest = hs.find(h => ok(h.wind) && h.wind === most('wind'));
+  const facts = [['High and low', `${temp(d.hi)} <small>${temp(d.lo)}</small>`, outlook(d)], ['Feels like', `${temp(most('feels'))} <small>${temp(least('feels'))}</small>`, 'warmest and coldest'],
+    ['Snow', snow(d.snow), 'all day'], ['Wind', `${wind(most('wind'))}<small>${u}</small>`, `${windiest ? 'strongest, from ' + compass(windiest.dir) + ', ' : ''}gusts to ${wind(most('gust'))}`],
+    ['Chance of precip', pct(most('chance')), 'at its highest'], ['Cloud', pct(mean('cloud')), 'average'], ['Humidity', pct(mean('humid')), 'average']];
+  const heavy = Math.max(2.54, most('snow') || 0);
+  const rows = [['Temperature', h => temp(h.temp)], ['Feels like', h => temp(h.feels)],
+    [`Snow, ${U().snow.trim() === '″' ? 'in' : 'cm'}`, h => snowNum(h.snow), h => h.snow > 0 ? ` style="background:color-mix(in srgb,var(--snow) ${Math.round(8 + h.snow / heavy * 37)}%,transparent)"` : ''],
+    ['Chance, %', h => ok(h.chance) ? Math.round(h.chance) : '–'], [`Wind, ${U().wind}`, h => `${wind(h.wind)}<small>${compass(h.dir)}</small>`], [`Gusts, ${U().wind}`, h => wind(h.gust)],
+    ['Cloud, %', h => ok(h.cloud) ? Math.round(h.cloud) : '–'], ['Humidity, %', h => ok(h.humid) ? Math.round(h.humid) : '–']];
+  return [`<dl class="sum">${facts.map(([t, v, n]) => `<div><dt>${t}</dt><dd><b class="num">${v}</b>${n}</dd></div>`).join('')}</dl>`,
+    `<table><thead><tr><th scope="col">Hour</th>${hs.map(h => `<th scope="col">${hour(h.time)}</th>`).join('')}</tr></thead><tbody>${rows.map(([t, f, style]) => `<tr><th scope="row">${t}</th>${hs.map(h => `<td${style?.(h) || ''}>${f(h)}</td>`).join('')}</tr>`).join('')}</tbody></table>`];
+}
 function drawHours(box) {
-  const svg = box.querySelector('svg'), w = data[box.dataset.weather], d = w.ahead[day], hs = w.hours.filter(h => h.time.slice(0, 10) === d.date);
+  const w = data[box.dataset.weather], d = w.ahead[day], hs = w.hours.filter(h => h.time.slice(0, 10) === d.date), area = box.querySelector('.scroll');
+  const when = `${date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}.`, where = `Resort time${w.tz ? ' (' + w.tz + ')' : ''}. Sunrise ${clock(d.rise)}, sunset ${clock(d.set)}.`;
+  box.querySelector('.sum')?.remove();
+  if (metric === 'all') {
+    const [facts, table] = summary(w, d, hs), left = area.scrollLeft;
+    area.insertAdjacentHTML('beforebegin', facts);
+    area.innerHTML = table; area.scrollLeft = left;
+    area.tabIndex = 0; area.setAttribute('role', 'region'); area.setAttribute('aria-label', `Hour by hour, ${when}`);
+    box.querySelector('.hnote').textContent = `${when} ${where}${area.scrollWidth > area.clientWidth ? ' Scroll the table sideways for later hours.' : ''}${d.far ? ' This far out, hourly numbers are only a rough guide.' : ''}`;
+    return;
+  }
+  if (!area.querySelector('svg')) area.innerHTML = '<svg class="hours" role="img"></svg>';
+  for (const a of ['tabindex', 'role', 'aria-label']) area.removeAttribute(a);
+  const svg = area.firstElementChild;
   const conv = { snow: v => saved.metric ? v : v / 2.54, temp: v => saved.metric ? v : v * 1.8 + 32, wind: v => saved.metric ? v : v / 1.609344 };
   conv.feels = conv.temp;
   const f = conv[metric] || (v => v), get = h => ok(h[metric]) ? f(h[metric]) : null, gust = h => ok(h.gust) ? f(h.gust) : null;
@@ -209,7 +238,7 @@ function drawHours(box) {
   svg.innerHTML = out + `<path d="M0 ${base}H${W}" stroke="var(--line)"/>` + hs.map((h, i) => `<text class="s" x="${x(i)}" y="230" text-anchor="middle">${hour(h.time)}</text>`).join('');
   svg.setAttribute('aria-label', `${METRICS[metric]} by hour: ` + hs.map(h => hour(h.time) + ' ' + (ok(get(h)) ? label(get(h)) : 'unknown')).join(', '));
   const unit = { snow: saved.metric ? 'Centimeters each hour' : 'Inches each hour', wind: `${U().wind}. Short bar and upper number: steady wind. Tall bar and lower number: gusts`, temp: U().temp, feels: U().temp }[metric] || 'Percent';
-  box.querySelector('.hnote').textContent = `${date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}. ${unit}. Resort time${w.tz ? ' (' + w.tz + ')' : ''}. Sunrise ${clock(d.rise)}, sunset ${clock(d.set)}.`;
+  box.querySelector('.hnote').textContent = `${when} ${unit}. ${where}`;
 }
 function drawSeason(id) {
   const box = $('main').querySelector(`[data-hist="${id}"]`), s = seasons[id]; if (!box || !s || s === 'wait') return;
@@ -280,7 +309,7 @@ $('main').addEventListener('click', e => {
     $('main').querySelector(`[data-star="${s.star}"]`)?.focus();
   } else if ('refresh' in s) { load(wanted(), true); loadDepths(wanted(), true); }
   else if ('season' in s) { const { hist } = b.closest('[data-hist]').dataset; delete seasons[hist]; loadSeason(hist); }
-  else if (s.tab) { saved.tab = s.tab; save(); if (s.tab === 'weather' && metric === 'snow') metric = 'temp'; render(); $('main').querySelector(`[data-tab="${s.tab}"]`).focus(); }
+  else if (s.tab) { saved.tab = s.tab; save(); render(); $('main').querySelector(`[data-tab="${s.tab}"]`).focus(); }
   else if (s.region || s.pass) { if (s.region) region = s.region; else pass = s.pass; press(b); list(); }
   // One tap changes every mountain on the page, so the same day and measure can be compared.
   else if (s.day || s.metric) {

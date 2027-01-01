@@ -13,6 +13,8 @@ for (const [id, site, park] of [['heavenly', 'skiheavenly', 'parkheavenly'], ['n
 const ROADS = [[80, 'I-80'], [50, 'CA50'], [88, 'CA88']];
 // Caltrans live map, set to the Tahoe area with closures and traffic speeds.
 const QUICKMAP = 'https://quickmap.dot.ca.gov/?view=38.7946%2C-119.8150%2C9&layers=full_closures%2Clane_closures%2Cspeed';
+// Caltrans map of every road camera in California.
+const CAMERA_MAP = 'https://cwwp2.dot.ca.gov/vm/iframemap.htm';
 
 // Road accounts, and the resorts those roads lead to.
 const TRAFFIC = [

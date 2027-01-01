@@ -1,6 +1,6 @@
 # Powder board
 
-**Live site: https://sephersj.github.io/powder-board/**
+**Live site: https://andyflyon.github.io/powder-board/**
 
 Compare 15-day snow forecasts across 112 ski resorts in North America, Japan and Europe. Star the mountains you care about and see them side by side.
 

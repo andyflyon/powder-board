@@ -185,20 +185,17 @@ function drawSeason(id) {
   const known = s.filter(d => ok(d.snow));
   if (!known.length) { box.innerHTML = '<p>No history for this season yet.</p>'; return; }
   const total = known.reduce((a, d) => a + d.snow, 0), best = known.reduce((a, d) => d.snow > a.snow ? d : a), md = { month: 'short', day: 'numeric' };
-  if (!box.querySelector('svg')) box.innerHTML = '<div class="facts"></div><svg role="img"></svg><p class="note"></p>';
+  if (!box.querySelector('svg')) box.innerHTML = '<div class="facts"></div><div class="strip"><svg role="img"></svg></div><p class="note"></p>';
   box.querySelector('.facts').innerHTML = `<p><b class="num">${snow(total)}</b>since October 1</p><p><b class="num">${snow(best.snow)}</b>biggest day${best.snow > 0 ? ', ' + date(best.date, md) : ''}</p><p><b class="num">${known.filter(d => d.snow >= 15.24).length}</b>days over ${saved.metric ? '15 cm' : '6″'}</p>`;
-  const svg = box.querySelector('svg'), W = svg.clientWidth, base = 190, c = W / s.length, top = Math.max(12, best.snow);
+  const svg = box.querySelector('svg'), strip = svg.parentElement;
+  // Each day needs 12px for its number, so a long season or a phone scrolls sideways, newest days first.
+  const W = Math.max(strip.clientWidth, s.length * 12), base = 190, c = W / s.length, top = Math.max(12, best.snow);
   svg.setAttribute('aria-label', `Daily snowfall since October 1, ${snow(total)} in total`);
   const bars = s.map((d, i) => ({ d, x: (i + .5) * c, h: (d.snow || 0) / top * 160 }));
-  // Number the tallest bars first, skipping any that would touch a taller bar or another number.
-  const done = [], marks = [];
-  for (const b of bars.filter(b => b.h).sort((a, b) => b.h - a.h)) {
-    if (done.every(o => Math.abs(o.x - b.x) > 17) && marks.every(o => Math.abs(o.x - b.x) > 32)) marks.push(b);
-    done.push(b);
-  }
+  svg.style.width = W + 'px';
   svg.innerHTML = bars.map(({ d, x, h }, i) => (h ? `<rect data-i="${i}" x="${x - c / 2}" y="${base - h}" width="${Math.max(1, c * .8)}" height="${h}" fill="var(--snow)"/>` : '') +
       (d.date.endsWith('-01') ? `<text class="s" x="${x - c / 2}" y="212">${date(d.date, { month: 'short' })}</text>` : '')).join('') +
-    `<path d="M0 ${base}H${W}" stroke="var(--line)"/><g class="marks">${marks.map(({ d, x, h }) => `<text x="${Math.min(W - 14, Math.max(14, x))}" y="${base - h - 7}" text-anchor="middle">${snowNum(d.snow)}</text>`).join('')}</g><g class="pick"></g>`;
+    `<path d="M0 ${base}H${W}" stroke="var(--line)"/><g class="marks">${bars.filter(b => b.h).map(({ d, x, h }) => `<text transform="translate(${x - c * .1 + 4} ${base - h - 5}) rotate(-90)">${snowNum(d.snow)}</text>`).join('')}</g><g class="pick"></g>`;
   // Point at, tap or arrow to any day to read it. The whole column responds, not just the thin bar.
   let at = -1;
   const pick = i => {
@@ -206,17 +203,19 @@ function drawSeason(id) {
     svg.querySelector('.marks').style.display = i < 0 ? '' : 'none';
     svg.querySelectorAll('rect[data-i]').forEach(r => r.setAttribute('fill', i < 0 || +r.dataset.i === i ? 'var(--snow)' : 'var(--far)'));
     if (i < 0) { svg.querySelector('.pick').innerHTML = ''; return; }
+    if (bars[i].x < strip.scrollLeft || bars[i].x > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = bars[i].x - strip.clientWidth / 2;
     const { d, x } = bars[i], h = Math.max(...bars.filter(b => Math.abs(b.x - x) < 56).map(b => b.h)), said = `${date(d.date, md)}: ${ok(d.snow) ? snow(d.snow) : 'no data'}`;
-    svg.querySelector('.pick').innerHTML = `<path d="M${x} ${base}v5" stroke="var(--ink)" stroke-width="2"/><text style="font-size:16px" x="${Math.min(W - 52, Math.max(52, x))}" y="${base - h - 9}" text-anchor="middle">${said}</text>`;
+    svg.querySelector('.pick').innerHTML = `<path d="M${x} ${base}v5" stroke="var(--ink)" stroke-width="2"/><text style="font-size:16px" x="${Math.min(strip.scrollLeft + strip.clientWidth - 56, Math.max(strip.scrollLeft + 56, x))}" y="${base - h - 9}" text-anchor="middle">${said}</text>`;
     svg.setAttribute('aria-label', said);
   };
   const spot = e => pick(Math.min(s.length - 1, Math.max(0, Math.floor((e.clientX - svg.getBoundingClientRect().left) / c))));
+  strip.scrollLeft = W;
   svg.tabIndex = 0;
   svg.onpointermove = svg.onpointerdown = spot;
   svg.onpointerleave = e => { if (e.pointerType === 'mouse') pick(-1); };
   svg.onblur = () => pick(-1);
   svg.onkeydown = e => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n) { e.preventDefault(); pick(Math.min(s.length - 1, Math.max(0, (at < 0 ? s.length : at) + n))); } };
-  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its amount. ` + 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.' + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
+  box.lastElementChild.textContent = `${saved.metric ? 'Centimeters' : 'Inches'} each day. Point at or tap a day for its date. ${W > strip.clientWidth ? 'Scroll sideways for earlier days. ' : ''}` + 'Daily model estimates from Open-Meteo’s forecast archive, not resort measurements.' + (known.length < s.length ? ` ${s.length - known.length} days are missing.` : '');
 }
 
 function render() {

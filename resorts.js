@@ -9,6 +9,26 @@ northstar|Northstar|California|39.258|-120.128|2300|Epic
 kirkwood|Kirkwood|California|38.672|-120.068|2650|Epic
 sierra-at-tahoe|Sierra-at-Tahoe|California|38.793|-120.080|2400|Ikon
 sugar-bowl|Sugar Bowl|California|39.300|-120.340|2300|
+mt-rose|Mt. Rose|Nevada|39.315|-119.888|2700|
+bear-valley|Bear Valley|California|38.478|-120.045|2300|
+alpine-meadows|Alpine Meadows|California|39.160|-120.242|2400|Ikon
+donner-ski-ranch|Donner Ski Ranch|California|39.315|-120.332|2250|
+tahoe-donner|Tahoe Donner|California|39.352|-120.262|2150|
+boreal|Boreal|California|39.333|-120.350|2250|
+soda-springs|Soda Springs|California|39.318|-120.380|2150|
+homewood|Homewood|California|39.082|-120.178|2200|
+diamond-peak|Diamond Peak|Nevada|39.246|-119.915|2300|
+dodge-ridge|Dodge Ridge|California|38.188|-119.957|2300|
+june-mountain|June Mountain|California|37.755|-119.085|2800|Ikon
+china-peak|China Peak|California|37.228|-119.158|2400|
+badger-pass|Badger Pass|California|37.660|-119.664|2300|
+mt-shasta|Mt. Shasta Ski Park|California|41.322|-122.202|1950|
+bear-mountain|Bear Mountain|California|34.220|-116.862|2450|Ikon
+snow-summit|Snow Summit|California|34.226|-116.891|2350|Ikon
+snow-valley|Snow Valley|California|34.218|-117.036|2250|Ikon
+mountain-high|Mountain High|California|34.372|-117.692|2250|
+mt-baldy|Mt. Baldy|California|34.271|-117.621|2300|
+lee-canyon|Lee Canyon|Nevada|36.304|-115.680|2750|
 bachelor|Mt. Bachelor|Oregon|43.988|-121.683|2300|Ikon
 hood-meadows|Mt. Hood Meadows|Oregon|45.333|-121.665|1900|
 crystal|Crystal Mountain|Washington|46.930|-121.490|1800|Ikon

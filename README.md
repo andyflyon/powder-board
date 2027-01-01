@@ -1,6 +1,6 @@
 # powder-board
 
-Compare 15-day snow forecasts across 92 ski resorts in North America, Japan and Europe.
+Compare 15-day snow forecasts across 112 ski resorts in North America, Japan and Europe.
 
 Open `index.html` in a browser. There is nothing to install or build, and it needs internet access for forecasts.
 

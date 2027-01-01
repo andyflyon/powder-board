@@ -44,6 +44,11 @@ test('the page', { skip: !playwright && 'Playwright is not installed' }, async t
     assert.deepEqual(await page.locator('article h2').allTextContents(), ['Kirkwood', 'Niseko United'], 'most snow first');
   });
 
+  await visit('a new visitor starts with six favorites', { saved: {} }, async page => {
+    await shows(card(page, 'Kirkwood'), 'Next 5 days');
+    assert.deepEqual((await page.locator('article h2').allTextContents()).sort(), ['Heavenly', 'Kirkwood', 'Northstar', 'Park City', 'Vail', 'Whistler Blackcomb']);
+  });
+
   await visit('chain controls and storm warnings show on the home page', {}, async page => {
     const road = part => page.locator('.chains > div', { hasText: part });
     await shows(road('Jackson to Kirkwood'), 'R2');

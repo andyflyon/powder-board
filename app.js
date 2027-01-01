@@ -5,7 +5,7 @@ const byId = Object.fromEntries(RESORTS.map(r => [r.id, r]));
 const KEY = 'powder-board', HALF_HOUR = 18e5;
 
 // Saved in this browser only.
-const saved = { favs: ['mammoth', 'palisades', 'alta', 'jackson-hole', 'vail', 'whistler'], metric: false, sort: 'five', tab: 'snow' };
+const saved = { favs: ['heavenly', 'northstar', 'kirkwood', 'vail', 'park-city', 'whistler'], metric: false, sort: 'five', tab: 'snow' };
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY))); } catch {}
 saved.favs = saved.favs.filter(id => byId[id]);
 if (!['snow', 'weather', 'history', 'cams'].includes(saved.tab)) saved.tab = 'snow';

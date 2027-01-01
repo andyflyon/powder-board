@@ -100,7 +100,7 @@ const meta = r => `${esc(r.area)}, ${elev(r.elev)}${r.pass ? ', ' + r.pass + ' P
 const nowLine = w => `${temp(w.current.temperature_2m)} ${sky(w.current.weather_code)}, wind ${wind(w.current.wind_speed_10m)} ${U().wind}`;
 const failure = () => error ? `<div class="err" role="alert">${esc(error)} <button class="btn" type="button" data-refresh>Try again</button></div>` : '';
 
-const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="links conditions">Road conditions: ${ROADS.map(([n, name]) => `<a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${n}" target="_blank" rel="noopener">${name} ↗</a>`).join('')}</p><div class="roads">${TRAFFIC.map(([x, name, what]) =>
+const roads = () => `<section id="traffic"><h2>Traffic info</h2><p class="links conditions">Road conditions: ${ROADS.map(([n, name]) => `<a href="https://roads.dot.ca.gov/roadscell.php?roadnumber=${n}" target="_blank" rel="noopener">${name} ↗</a>`).join('')}<a href="${esc(QUICKMAP)}" target="_blank" rel="noopener">QuickMap ↗</a></p><div class="roads">${TRAFFIC.map(([x, name, what]) =>
   `<p><a href="https://x.com/${x}" target="_blank" rel="noopener">${name} on X ↗</a><br><span class="note">${what}</span></p>`).join('')}</div></section>`;
 
 function bars(w) {

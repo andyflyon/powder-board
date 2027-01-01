@@ -4,6 +4,8 @@ for (const [id, handle] of [['heavenly', 'HVconditions'], ['northstar', 'northst
 
 // Caltrans road condition pages, by highway number.
 const ROADS = [[80, 'I-80'], [50, 'Highway 50'], [88, 'Highway 88']];
+// Caltrans live map, set to the Tahoe area with closures and traffic speeds.
+const QUICKMAP = 'https://quickmap.dot.ca.gov/?view=38.7946%2C-119.8150%2C9&layers=full_closures%2Clane_closures%2Cspeed';
 
 // Road accounts, and the resorts those roads lead to.
 const TRAFFIC = [

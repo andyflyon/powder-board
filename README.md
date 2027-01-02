@@ -1,6 +1,6 @@
 # Powder board
 
-**A totally free powder finder and Tahoe ski traffic planner. An open-data alternative to OpenSnow for comparing ski resorts.**
+**Ski powder finder and Tahoe ski traffic planner, totally free. An open-data alternative to OpenSnow for comparing ski resorts.**
 
 Where is it going to snow, and can you get there? Powder board puts 15-day snow forecasts for 112 ski resorts in North America, Japan and Europe on one page, next to chain controls, road closures and road cameras for the drive to Tahoe.
 
@@ -10,7 +10,7 @@ Where is it going to snow, and can you get there? Powder board puts 15-day snow 
 
 [![Snow forecasts for Kirkwood and Heavenly: snow in the last day, snow depth, and the next 15 days](images/forecast.png)](https://andyflyon.github.io/powder-board/)
 
-## Find the powder
+## Find ski powder
 
 - **See who gets the most.** All 112 resorts are ranked by snow in the next 5 days. Filter by region, or by Ikon or Epic Pass.
 - **Compare your mountains.** Star your favorites to see them side by side: new snow since yesterday morning, snow depth, and each of the next 15 days.

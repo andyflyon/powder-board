@@ -70,7 +70,9 @@ const Snow = (() => {
   // Snowfall for the next 10 days in the lower 48 is the plain average of the National Weather Service blend and the
   // European model. Against hand-measured snow at 15 stations, 5-day totals missed by 2.3" on average, and Open-Meteo's
   // default missed by 3.2" because it forecast only half of the snow. The blend alone runs too high in the Northwest.
-  const PAIR = ['ncep_nbm_conus', 'ecmwf_ifs'];
+  // Whistler, just inside the blend's area, uses it too. Against snow measured on the mountain, 5-day totals missed by 4.5"
+  // and the default by 5.7", with 96% and 60% of the snow that fell. Other places in Canada are untested and keep the default.
+  const PAIR = ['ncep_nbm_conus', 'ecmwf_ifs'], paired = list => { const us = lower48(list); return list.filter(r => us.includes(r) || r.id === 'whistler'); };
   const pair = (list, more) => get(LIVE, { ...where(list), forecast_days: 10, models: PAIR.join(), daily: 'snowfall_sum', ...more });
   const mean = (values, name, i) => { const [a, b] = PAIR.map(m => values[name + '_' + m]?.[i]); return ok(a) && ok(b) ? (a + b) / 2 : null; };
 
@@ -115,11 +117,11 @@ const Snow = (() => {
   }
 
   async function forecast(list) {
-    const us = lower48(list);
+    const us = lower48(list), mix = paired(list);
     // Without the blend the page still works on the default temperatures.
     const blends = us.length ? get(LIVE, { ...where(us), forecast_days: 16, models: 'ncep_nbm_conus', current: 'temperature_2m',
       hourly: 'temperature_2m,apparent_temperature', daily: 'temperature_2m_max,temperature_2m_min' }).catch(() => []) : [];
-    const pairs = us.length ? pair(us, { hourly: 'snowfall' }).catch(() => []) : [];
+    const pairs = mix.length ? pair(mix, { hourly: 'snowfall' }).catch(() => []) : [];
     const fars = groups(list, { hourly: 'snowfall,temperature_2m,apparent_temperature', daily: 'snowfall_sum,temperature_2m_max,temperature_2m_min' }).catch(() => []);
     // Asking for current conditions makes Open-Meteo switch to different snowfall for the hours just gone, up to a third
     // lower in a storm. So the past comes from its own request, which also matches the season archive.
@@ -130,7 +132,7 @@ const Snow = (() => {
     get(LIVE, { ...where(list), past_days: 5, forecast_days: 1, hourly: 'snowfall', daily: 'snowfall_sum' })]);
     if (rows.length !== list.length || before.length !== list.length) throw Error('Some resorts are missing from the forecast.');
     (await blends).forEach((blend, i) => useBlend(rows[list.indexOf(us[i])], blend));
-    (await pairs).forEach((two, i) => useSnow(rows[list.indexOf(us[i])], two));
+    (await pairs).forEach((two, i) => useSnow(rows[list.indexOf(mix[i])], two));
     (await fars).forEach((far, i) => useGroups(rows[i], far));
     return rows.map((row, i) => parse(row, before[i]));
   }
@@ -155,14 +157,14 @@ const Snow = (() => {
   // Snow totals only, for ranking every resort at once. Open-Meteo returns slightly different
   // snowfall when no current conditions are requested, so ask for one to match forecast().
   async function totals(list) {
-    const split = all => Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => all.slice(i * 50, i * 50 + 50)), us = lower48(list);
+    const split = all => Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => all.slice(i * 50, i * 50 + 50)), mix = paired(list);
     const [main, pairs, fars] = await Promise.all([
       Promise.all(split(list).map(p => get(LIVE, { ...where(p), forecast_days: 15, current: 'temperature_2m', daily: 'snowfall_sum' }))),
-      Promise.all(split(us).map(p => pair(p))).catch(() => []),
+      Promise.all(split(mix).map(p => pair(p))).catch(() => []),
       Promise.all(split(list).map(p => groups(p))).catch(() => [])]);
     const rows = main.flat();
     pairs.flat().forEach(({ daily }, i) => {
-      const own = rows[list.indexOf(us[i])].daily;
+      const own = rows[list.indexOf(mix[i])].daily;
       daily.time.forEach((date, j) => { const d = own.time.indexOf(date), v = mean(daily, 'snowfall_sum', j); if (d >= 0 && v !== null) own.snowfall_sum[d] = v; });
     });
     fars.flat().forEach(({ daily }, i) => {

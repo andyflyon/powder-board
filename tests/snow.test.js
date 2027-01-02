@@ -55,6 +55,13 @@ test('a mixed list gives each resort its own forecast', async t => {
   assert.equal(blend.searchParams.get('latitude'), String(find('kirkwood').lat));
 });
 
+test('Whistler averages the two models for snow and keeps the default temperatures', async t => {
+  serve(t);
+  const [whistler, other] = await Snow.forecast([find('whistler'), RESORTS.find(r => r.region === 'Canada' && r.id !== 'whistler')]);
+  whistler.ahead.forEach((d, i) => near(d.snow, i < 10 ? 7.2 : 2.4, `day ${i + 1}`));
+  near(whistler.ahead[0].hi, 3); near(other.ahead[0].snow, 2.4);
+});
+
 test('the page still works when only the main forecast loads', async t => {
   serve(t, { 'models=': 500 });
   const [w] = await Snow.forecast([find('kirkwood')]);
@@ -87,6 +94,7 @@ test('the ranking matches the resort pages, for every resort', async t => {
   const asked = serve(t), totals = await Snow.totals(RESORTS);
   assert.equal(Object.keys(totals).length, RESORTS.length);
   near(totals.kirkwood.five, 36); near(totals.kirkwood.all, 84);
+  near(totals.whistler.five, 36); near(totals.whistler.all, 84);
   near(totals.niseko.five, 12); near(totals.niseko.all, 36);
   for (const a of asked) assert.ok(new URL(a).searchParams.get('latitude').split(',').length <= 50);
 });

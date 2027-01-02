@@ -15,13 +15,30 @@ test('the strictest control on a road wins', async t => {
 
 test('no controls reads as level 0', async t => assert.equal((await i80(t, [{}, {}])).level, 0));
 
-test('both Caltrans words for closed count', async t => assert.equal((await i80(t, [{ status: 'RC' }])).level, 4));
-test('ROAD CLOSED counts too', async t => assert.equal((await i80(t, [{ status: 'Road Closed' }])).level, 4));
+test('both Caltrans words for closed count', async t => assert.equal((await i80(t, [{ status: 'RC' }])).level, 5));
+test('ROAD CLOSED counts too', async t => assert.equal((await i80(t, [{ status: 'Road Closed' }])).level, 5));
 
 test('truck rules do not set the level for cars', async t => {
   const x = await i80(t, [{ status: 'R-0' }, { status: 'TTA' }, { status: 'MAX' }]);
   assert.equal(x.level, 0); assert.equal(x.trucks, true);
 });
+
+test('every truck code Caltrans uses leaves the car level alone', async t => {
+  for (const status of ['MIN', 'MAX', 'TS', 'TTA', 'TTSD']) await t.test(status, async t => assert.equal((await i80(t, [{ status: 'R-2' }, { status }])).level, 2));
+});
+
+test('traffic held at a checkpoint is stricter than R3, and the chain level is kept', async t => {
+  const x = await i80(t, [{ status: 'R-2' }, { status: 'HT', place: 'Echo Summit (Holding only)', direction: 'East' }]);
+  assert.equal(x.level, 4); assert.equal(x.chain, 2);
+  assert.deepEqual(x.ways.map(([way, places]) => [way, [...places]]), [['eastbound', ['Echo Summit']]]);
+});
+
+test('a closure outranks held traffic', async t => {
+  await t.test('in the chain list', async t => assert.equal((await i80(t, [{ status: 'HT' }, { status: 'RC' }])).level, 5));
+  await t.test('in the closure list', async t => assert.equal((await i80(t, [{ status: 'HT' }], [{}])).level, 5));
+});
+
+test('held traffic beside an unfamiliar status is unknown, because that could be a closure', async t => assert.equal((await i80(t, [{ status: 'HT' }, { status: 'R-9' }])).level, null));
 
 test('missing, old, broken or unfamiliar data is unknown, never none', async t => {
   const why = async (name, points, want) => t.test(name, async t => { const x = await i80(t, points); assert.equal(x.level, null); assert.equal(x.why, want); });
@@ -31,7 +48,7 @@ test('missing, old, broken or unfamiliar data is unknown, never none', async t =
   await why('an unfamiliar status', [{ status: 'R-0' }, { status: 'R-9' }], 'unclear');
 });
 
-test('a closure is still shown beside an unfamiliar status', async t => assert.equal((await i80(t, [{ status: 'RC' }, { status: 'R-9' }])).level, 4));
+test('a closure is still shown beside an unfamiliar status', async t => assert.equal((await i80(t, [{ status: 'RC' }, { status: 'R-9' }])).level, 5));
 
 test('a district that fails to load is unknown', async t => {
   serve(t, { '/d3/cc/': 500 });
@@ -42,13 +59,13 @@ test('a district that fails to load is unknown', async t => {
 
 test('a full highway closure happening now closes the road', async t => {
   const x = await i80(t, [{}], [{}]);
-  assert.equal(x.level, 4); assert.deepEqual(x.ways, [['westbound', ['Soda Springs']]]);
+  assert.equal(x.level, 5); assert.deepEqual(x.ways, [['westbound', ['Soda Springs']]]);
 });
 
 test('a closure that runs through a stretch counts even if both ends are outside it', async t => {
   serve(t, { '/d3/lcs/': { data: [closure({ route: 'SR-89', from: [39.0, -120.1], to: [39.5, -120.2] })] } });
   const closed = (await Storm.closures())[3];
-  assert.equal(Storm.road('89n', (await Storm.chains())[3], closed).level, 4);
+  assert.equal(Storm.road('89n', (await Storm.chains())[3], closed).level, 5);
 });
 
 test('closures that are not happening now are skipped', async t => {
@@ -57,7 +74,7 @@ test('closures that are not happening now are skipped', async t => {
     await t.test(name, async t => assert.equal((await i80(t, [{}], [entry])).level, 0));
 });
 
-test('a closure with no end date counts after its listed end', async t => assert.equal((await i80(t, [{}], [{ end: [TODAY, '11:00:00'], forever: 'true' }])).level, 4));
+test('a closure with no end date counts after its listed end', async t => assert.equal((await i80(t, [{}], [{ end: [TODAY, '11:00:00'], forever: 'true' }])).level, 5));
 
 test('an old closure list is not trusted', async t => {
   serve(t, { '/d3/lcs/': { data: [closure({ read: [TODAY, '09:00:00'] })] } });

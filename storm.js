@@ -19,7 +19,8 @@ const Storm = (() => {
   const ROUTES = { palisades: '80 89n', 'alpine-meadows': '80 89n', homewood: '80 89n 89w 89e', northstar: '80 267', 'sugar-bowl': '80', 'donner-ski-ranch': '80',
     boreal: '80', 'soda-springs': '80', 'tahoe-donner': '80', heavenly: '50', 'sierra-at-tahoe': '50', kirkwood: '88 88e 89s', 'mt-rose': '80 267 28',
     'diamond-peak': '80 267 28', 'bear-valley': '4', 'dodge-ridge': '108' };
-  const LEVEL = { 'R-0': 0, 'R-1': 1, 'R-2': 2, 'R-3': 3, RC: 4, 'ROAD CLOSED': 4 }, TRUCKS = ['MIN', 'MAX', 'TTA'];
+  // HT means all traffic is held at the checkpoint. The truck codes say nothing about cars.
+  const HELD = 4, CLOSED = 5, LEVEL = { 'R-0': 0, 'R-1': 1, 'R-2': 2, 'R-3': 3, HT: HELD, RC: CLOSED, 'ROAD CLOSED': CLOSED }, TRUCKS = ['MIN', 'MAX', 'TS', 'TTA', 'TTSD'];
   // Caltrans times have no zone. They are Pacific, so compare them with Pacific clock time.
   const pacific = () => Date.parse(new Date().toLocaleString('sv-SE', { timeZone: 'America/Los_Angeles' }).replace(' ', 'T') + 'Z');
   const HOUR = 36e5;
@@ -56,10 +57,10 @@ const Storm = (() => {
   };
   // Chain controls plus listed closures. Neither list has every closure: a crash can close a road and appear only on Caltrans's road conditions page.
   function road(key, points, closed) {
-    const x = controls(key, points), ways = new Map(x.level === 4 ? x.ways.map(([w, at]) => [w, [...at]]) : []), since = [];
+    const x = controls(key, points), ways = new Map(x.level === CLOSED ? x.ways.map(([w, at]) => [w, [...at]]) : []), since = [];
     for (const c of (closed || []).filter(c => c.route === x.route && c.path.some(p => x.on(p) && (!x.west || p.lon > x.west))))
       for (const w of c.ways) if (!ways.has(w)) { ways.set(w, [c.place]); since.push(c.since); }
-    return since.length ? { ...x, level: 4, why: undefined, ways: [...ways], since: [x.level === 4 && x.since, ...since].filter(Boolean).sort()[0] } : x;
+    return since.length ? { ...x, level: CLOSED, why: undefined, ways: [...ways], since: [x.level === CLOSED && x.since, ...since].filter(Boolean).sort()[0] } : x;
   }
   // The strictest control anywhere on a stretch. Anything missing, old or unfamiliar is "unknown", never "none".
   function controls(key, points) {
@@ -69,10 +70,11 @@ const Storm = (() => {
     if (!(pacific() - Date.parse(read + 'Z') < HOUR)) return { ...r, level: null, read, why: 'old' };
     const cars = on.filter(p => !TRUCKS.includes(p.status)), known = cars.filter(p => p.status in LEVEL);
     const level = known.length ? Math.max(...known.map(p => LEVEL[p.status])) : null;
-    if (level === null || cars.length > known.length && level < 4) return { ...r, level: null, read, why: 'unclear' };
+    if (level === null || cars.length > known.length && level < CLOSED) return { ...r, level: null, read, why: 'unclear' };
     const at = level ? known.filter(p => LEVEL[p.status] === level) : [], ways = {};
     for (const p of at) (ways[p.way] ??= new Set()).add(p.place);
-    return { ...r, level, read, ways: Object.entries(ways).map(([w, s]) => [w, [...s]]), since: at.map(p => p.since).sort()[0], trucks: on.some(p => p.status === 'TTA') };
+    const chain = Math.max(0, ...known.map(p => LEVEL[p.status]).filter(n => n < HELD)); // still listed while traffic is held
+    return { ...r, level, chain, read, ways: Object.entries(ways).map(([w, s]) => [w, [...s]]), since: at.map(p => p.since).sort()[0], trucks: on.some(p => p.status === 'TTA') };
   }
   const chains = async () => {
     const got = await Promise.allSettled([district(3), district(10)]);

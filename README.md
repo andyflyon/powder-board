@@ -1,10 +1,10 @@
-# Powder board
+# Ski Powder Board
 
 **Ski powder finder and Tahoe ski traffic planner, totally free. An open-data alternative to OpenSnow for comparing ski resorts.**
 
-Where is it going to snow, and can you get there? Powder board puts 15-day snow forecasts for 112 ski resorts in North America, Japan and Europe on one page, next to chain controls, road closures and road cameras for the drive to Tahoe.
+Where is it going to snow, and can you get there? Ski Powder Board puts 15-day snow forecasts for 112 ski resorts in North America, Japan and Europe on one page, next to chain controls, road closures and road cameras for the drive to Tahoe.
 
-### [Open Powder board →](https://andyflyon.github.io/powder-board/)
+### [Open Ski Powder Board →](https://andyflyon.github.io/powder-board/)
 
 **Totally free:** no subscription, no account, no ads and nothing to install. It works on your phone.
 
@@ -26,7 +26,7 @@ Where is it going to snow, and can you get there? Powder board puts 15-day snow 
 
 ![Road cameras on the way to Kirkwood, and chain controls with one road closed](images/roads.png)
 
-Pictures are from January 1, 2027. Powder board does not estimate drive times, and a closure can be missing, so check the official road page before you leave.
+Pictures are from January 1, 2027. Ski Powder Board does not estimate drive times, and a closure can be missing, so check the official road page before you leave.
 
 ## Why another snow site?
 
@@ -34,7 +34,7 @@ Pictures are from January 1, 2027. Powder board does not estimate drive times, a
 - **It was checked against real snow.** Forecasts for the lower 48 states average two leading models for the first 10 days. At 15 stations where people measure snow by hand, that missed 5-day totals by 2.3 inches on average. A standard single forecast missed by 3.2.
 - **It is private.** There is no sign-up, and your favorites stay in your browser.
 
-Powder board is an independent project and is not connected to OpenSnow. It has no human forecasters, and it links to each resort's OpenSnow page if you want a second opinion.
+Ski Powder Board is an independent project and is not connected to OpenSnow. It has no human forecasters, and it links to each resort's OpenSnow page if you want a second opinion.
 
 Know someone chasing storms this season? Send them [the link](https://andyflyon.github.io/powder-board/), and star this repo to find it again.
 

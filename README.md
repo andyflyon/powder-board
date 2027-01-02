@@ -57,7 +57,7 @@ Warnings, chain controls, closures and cameras update while the page is open. Th
 
 ### How the numbers are worked out
 
-- **Snow, days 1 to 10:** in the U.S. except Alaska, the average of two models: the National Weather Service's National Blend of Models and the European model, ECMWF IFS. Against hand-measured snow at 15 U.S. stations, this missed 5-day totals by 2.3 inches on average, and Open-Meteo's default by 3.2. Other places use the default, which may read lower, so compare regions with care.
+- **Snow, days 1 to 10:** in the U.S. except Alaska, and at Whistler, the average of two models: the National Weather Service's National Blend of Models and the European model, ECMWF IFS. Against hand-measured snow at 15 U.S. stations, this missed 5-day totals by 2.3 inches on average, and Open-Meteo's default by 3.2. Against snow measured on Whistler, the average missed by 4.5 inches and the default by 5.7. Other places use the default, which may read lower, so compare regions with care.
 - **Snow, days 11 to 15:** the average of two large groups of forecasts, the U.S. GEFS and the European ensemble. This far out, treat it as a rough guide.
 - **Temperature:** the same National Weather Service blend in the U.S. except Alaska, for about 11 days. Other places use Open-Meteo's default through day 10. Days the blend does not reach use the two groups from day 11.
 - **Snow since yesterday morning:** at the 48 western U.S. resorts with a SNOTEL sensor within 10 km, the middle of three estimates: the model, the gain in measured depth, and ten times the gain in measured water. Counts run from 6 AM to 6 AM, close to when resorts measure. Other resorts use the model alone.

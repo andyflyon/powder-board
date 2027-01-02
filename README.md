@@ -116,3 +116,7 @@ npx playwright install chromium
 ```
 
 GitHub runs all of them on every pull request and every change to `main`.
+
+## License
+
+The code is free to use, change and share under the [MIT License](LICENSE). Keep the copyright line and license text with any copy. The license does not cover weather data or road camera pictures, which belong to their sources and have their own terms.

@@ -1,7 +1,7 @@
 // Opens the real page in Chromium, with the made-up weather from fake.js in place of the internet.
 // Needs Playwright. Without it these are skipped, except on GitHub, where a missing browser is a failure.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), http = require('node:http'), path = require('node:path');
-const { NOW, answer } = require('./fake.js');
+const { NOW, answer, point } = require('./fake.js');
 
 let playwright;
 try { playwright = require('playwright'); } catch (e) { if (process.env.CI) throw e; }
@@ -54,6 +54,13 @@ test('the page', { skip: !playwright && 'Playwright is not installed' }, async t
     await shows(road('Jackson to Kirkwood'), 'R2');
     await shows(road('Applegate to Reno'), 'None listed');
     await shows(page.locator('details.warn'), 'Winter Storm Warning');
+  });
+
+  await visit('held traffic is named, with the chain rule that also applies', { change: { '/d10/cc/': { data: [point({ route: 'SR-88', lat: 38.67, lon: -120.1, status: 'R-2' }), point({ route: 'SR-88', lat: 38.67, lon: -120.1, status: 'HT', place: 'Silver Lake' })] } } }, async page => {
+    const road = page.locator('.chains > div', { hasText: 'Jackson to Kirkwood' });
+    await shows(road, 'Held');
+    await shows(road, 'All traffic held westbound at Silver Lake. R2 is also listed.');
+    await shows(page.locator('#traffic'), 'R2: chains needed');
   });
 
   await visit('when Caltrans fails, roads say Unknown', { change: { '/cc/': 500 } }, async page => {

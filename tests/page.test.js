@@ -58,9 +58,17 @@ test('the page', { skip: !playwright && 'Playwright is not installed' }, async t
 
   await visit('held traffic is named, with the chain rule that also applies', { change: { '/d10/cc/': { data: [point({ route: 'SR-88', lat: 38.67, lon: -120.1, status: 'R-2' }), point({ route: 'SR-88', lat: 38.67, lon: -120.1, status: 'HT', place: 'Silver Lake' })] } } }, async page => {
     const road = page.locator('.chains > div', { hasText: 'Jackson to Kirkwood' });
-    await shows(road, 'Held');
+    await shows(road, 'Held, no traffic through');
     await shows(road, 'All traffic held westbound at Silver Lake. R2 is also listed.');
     await shows(page.locator('#traffic'), 'R2: chains needed');
+  });
+
+  await visit('the held label fits on a small phone', { saved: { favs: ['kirkwood', 'heavenly'] }, viewport: { width: 320, height: 700 }, change: { '/d10/cc/': { data: [point({ route: 'SR-88', lat: 38.67, lon: -120.1, status: 'HT' })] }, '/d3/cc/': { data: [point({ route: 'US-50', lat: 38.78, lon: -120.24, status: 'HT' })] } } }, async page => {
+    await shows(page.locator('.chains > div', { hasText: 'Jackson to Kirkwood' }), 'Held, no traffic through');
+    await shows(page.locator('.chainline'), 'Held, no traffic through');
+    const over = await page.locator('.lvl.l4').evaluateAll(list => list.filter(b => b.getBoundingClientRect().right > Math.min(innerWidth, b.parentElement.getBoundingClientRect().right) + 1).length);
+    assert.equal(over, 0, 'no label runs past its column');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page does not scroll sideways');
   });
 
   await visit('when Caltrans fails, roads say Unknown', { change: { '/cc/': 500 } }, async page => {

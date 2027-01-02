@@ -136,7 +136,7 @@ const meta = r => `${esc(r.area)}, ${elev(r.elev)}${r.pass ? ', ' + r.pass + ' P
 const nowLine = w => `${temp(w.current.temperature_2m)} ${sky(w.current.weather_code)}, wind ${wind(w.current.wind_speed_10m)} ${U().wind}`;
 const failure = () => error ? `<div class="err" role="alert">${esc(error)} <button class="btn" type="button" data-refresh>Try again</button></div>` : '';
 
-const LEVELS = ['None listed', 'R1', 'R2', 'R3', 'Held', 'Closed'];
+const LEVELS = ['None listed', 'R1', 'R2', 'R3', 'Held, no traffic through', 'Closed'];
 const RULES = { 1: 'R1: chains needed, unless a car or light truck has snow tires on at least two drive wheels. Carry chains anyway.', 2: 'R2: chains needed, unless you have 4WD or AWD with snow tires on all four wheels. Carry chains anyway.', 3: 'R3: every vehicle needs chains, with no exceptions.' };
 const routesFor = ids => Object.keys(Storm.ROADS).filter(k => ids.some(id => Storm.ROUTES[id]?.split(' ').includes(k)));
 // Roads in map order: the two big ones first, then the rest.

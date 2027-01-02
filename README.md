@@ -19,7 +19,7 @@ Where is it going to snow, and can you get there? Ski Powder Board puts 15-day s
 
 ## Plan the drive
 
-- **Chain controls:** R1, R2, R3 or closed, on the roads to Tahoe, Kirkwood, Bear Valley and Dodge Ridge, including I-80, US 50 and Highways 88, 89 and 267.
+- **Chain controls:** R1, R2, R3, held or closed, on the roads to Tahoe, Kirkwood, Bear Valley and Dodge Ridge, including I-80, US 50 and Highways 88, 89 and 267.
 - **Road cameras:** new pictures about every minute from Donner Summit, Echo Summit and more.
 - **Storm warnings:** National Weather Service alerts for your U.S. resorts.
 - **Shortcuts:** Caltrans road conditions and live traffic map, CHP updates, and webcams for your resorts.
@@ -63,7 +63,7 @@ Warnings, chain controls, closures and cameras update while the page is open. Th
 - **Snow since yesterday morning:** at the 48 western U.S. resorts with a SNOTEL sensor within 10 km, the middle of three estimates: the model, the gain in measured depth, and ten times the gain in measured water. Counts run from 6 AM to 6 AM, close to when resorts measure. Other resorts use the model alone.
 - **Season total:** SNOTEL does not report snowfall, so at those 48 resorts each day's snow is worked out from the sensor. On freezing days it is the gain in depth or ten times the gain in water, whichever is larger. Days with bad readings use the model, and so do all other resorts.
 - **Base and summit:** the same forecast, run again at each height. Summit wind comes from the National Weather Service blend where it reaches.
-- **Chain controls:** the strictest level on each stretch of road. Missing, old or unfamiliar data shows as Unknown.
+- **Chain controls:** the strictest level on each stretch of road. “Held, no traffic through” means Caltrans is stopping all vehicles at a checkpoint, in the direction shown. Missing, old or unfamiliar data shows as Unknown.
 
 ### Limits
 

@@ -1,14 +1,42 @@
-# Powder board
+# Ski Powder Board
 
-**Live site: https://andyflyon.github.io/powder-board/**
+**Ski powder finder and Tahoe ski traffic planner, totally free. An open-data alternative to OpenSnow for comparing ski resorts.**
 
-Compare 15-day snow forecasts across 112 ski resorts in North America, Japan and Europe. Star the mountains you care about and see them side by side.
+Where is it going to snow, and can you get there? Ski Powder Board puts 15-day snow forecasts for 112 ski resorts in North America, Japan and Europe on one page, next to chain controls, road closures and road cameras for the drive to Tahoe.
 
-- **Snowfall:** snow since yesterday morning, snow depth, and the next 15 days
-- **Weather:** day and night in words, charts by the hour, and the base and summit at 26 California and Nevada resorts
-- **History:** snow for each day since October 1
-- **Cams:** links to resort webcams, and Caltrans road cameras on the way to Tahoe
-- **Traffic info:** chain controls and highway closures on the roads to Tahoe, Bear Valley and Dodge Ridge, and storm warnings for U.S. resorts
+### [Open Ski Powder Board →](https://andyflyon.github.io/powder-board/)
+
+**Totally free:** no subscription, no account, no ads and nothing to install. It works on your phone.
+
+[![Snow forecasts for Kirkwood and Heavenly: snow in the last day, snow depth, and the next 15 days](images/forecast.png)](https://andyflyon.github.io/powder-board/)
+
+## Find ski powder
+
+- **See who gets the most.** All 112 resorts are ranked by snow in the next 5 days. Filter by region, or by Ikon or Epic Pass.
+- **Compare your mountains.** Star your favorites to see them side by side: new snow since yesterday morning, snow depth, and each of the next 15 days.
+- **Know what it will feel like.** Read day and night forecasts in plain words, with hourly wind, temperature and chance of snow. 26 California and Nevada resorts also have base and summit forecasts.
+- **Look back.** See the snow for every day since October 1. At 48 western U.S. resorts it is worked out from a real snow sensor nearby.
+
+## Plan the drive
+
+- **Chain controls:** R1, R2, R3 or closed, on the roads to Tahoe, Kirkwood, Bear Valley and Dodge Ridge, including I-80, US 50 and Highways 88, 89 and 267.
+- **Road cameras:** new pictures about every minute from Donner Summit, Echo Summit and more.
+- **Storm warnings:** National Weather Service alerts for your U.S. resorts.
+- **Shortcuts:** Caltrans road conditions and live traffic map, CHP updates, and webcams for your resorts.
+
+![Road cameras on the way to Kirkwood, and chain controls with one road closed](images/roads.png)
+
+Pictures are from January 1, 2027. Ski Powder Board does not estimate drive times, and a closure can be missing, so check the official road page before you leave.
+
+## Why another snow site?
+
+- **It shows its work.** Every source, and how each number is worked out, is [explained below](#where-the-data-comes-from).
+- **It was checked against real snow.** Forecasts for the lower 48 states average two leading models for the first 10 days. At 15 stations where people measure snow by hand, that missed 5-day totals by 2.3 inches on average. A standard single forecast missed by 3.2.
+- **It is private.** There is no sign-up, and your favorites stay in your browser.
+
+Ski Powder Board is an independent project and is not connected to OpenSnow. It has no human forecasters, and it links to each resort's OpenSnow page if you want a second opinion.
+
+Know someone chasing storms this season? Send them [the link](https://andyflyon.github.io/powder-board/), and star this repo to find it again.
 
 ## Where the data comes from
 
@@ -59,6 +87,7 @@ GitHub Pages publishes the `main` branch, so a change merged there is on the liv
 | `resorts.js` | Resort list, snow sensors, OpenSnow links, base and summit heights |
 | `links.js` | X accounts, resort pages and road links |
 | `cams.js` | Webcam links and Caltrans road cameras |
+| `images/` | Pictures in this README |
 | `tests/` | Tests |
 
 To add a resort, add a line to the first list in `resorts.js`. The sensor, links and heights are optional. Then run the tests, which will remind you to update the count above.
